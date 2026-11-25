@@ -1,7 +1,7 @@
 # --- Environment / local config ---
 .env
 .streamlit/secrets.toml
-
+.backend/.env
 # --- Python ---
 __pycache__/
 *.py[cod]

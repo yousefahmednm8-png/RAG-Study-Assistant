@@ -10,12 +10,21 @@ requires-python = ">=3.10"
 
 dependencies = [
     "faiss-cpu",
+    "fastapi>=0.162.5",
     "numpy",
+    "psycopg[binary]>=3.3.9",
     "pypdf",
+    "pgvector",
+    "pydantic-settings",
+    "python-dotenv",
     "rank-bm25",
     "requests",
     "sentence-transformers",
+    "sqlalchemy>=2.0.58",
     "streamlit",
+    "uvicorn>=0.54.0",
+    "httpx>=0.28.1",
+    "google-genai>=2.33.0",
 ]
 
 [tool.setuptools.packages.find]

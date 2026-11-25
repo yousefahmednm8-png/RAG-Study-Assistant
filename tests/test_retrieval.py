@@ -1,7 +1,7 @@
 import numpy as np
 
-from src.retrieval import Retriever
 from src.bm25_retrieval import BM25Retriever
+from src.retrieval import Retriever
 
 
 def test_retriever_passes_plain_query_string():
