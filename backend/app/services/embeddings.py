@@ -1,11 +1,17 @@
 from functools import lru_cache
 
-from app.config import settings
+import torch
 from sentence_transformers import SentenceTransformer
+
+from app.config import settings
+
 
 @lru_cache(maxsize=1)
 def _model() -> SentenceTransformer:
-    return SentenceTransformer(settings.embedding_model)
+    return SentenceTransformer(
+        settings.embedding_model,
+        model_kwargs={"torch_dtype": torch.float16},
+    )
 
 
 def warm_up() -> None:

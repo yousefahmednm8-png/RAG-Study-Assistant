@@ -1,7 +1,15 @@
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,11 +17,12 @@ from app.config import settings
 from app.db import get_db
 from app.models import Document
 from app.schemas import DocumentOut
-from app.security import get_owner_id, require_api_key
 from app.services.ingestion import process_document
 
+from app.security import get_current_user, get_owner_id
+
 router = APIRouter(
-    prefix="/documents", tags=["documents"], dependencies=[Depends(require_api_key)]
+    prefix="/documents", tags=["documents"], dependencies=[Depends(get_current_user)]
 )
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt"}
@@ -58,12 +67,17 @@ def upload_document(
 
 @router.get("", response_model=list[DocumentOut])
 def list_documents(
-    db: Session = Depends(get_db), owner_id: str = Depends(get_owner_id)
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    owner_id: str = Depends(get_owner_id),
 ):
     stmt = (
         select(Document)
         .where(Document.owner_id == owner_id)
         .order_by(Document.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     return db.scalars(stmt).all()
 

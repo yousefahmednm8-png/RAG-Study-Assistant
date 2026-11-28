@@ -2,15 +2,24 @@ import uuid
 from datetime import datetime
 
 import sqlalchemy
-from app.config import settings
+from sqlalchemy import DateTime, String, func
 from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from app.config import settings
 
 
 class Base(DeclarativeBase):
     pass 
 
+class User(Base):
+    __tablename__="users"
+    id:Mapped[uuid.UUID]=mapped_column(UUID(as_uuid=True),
+                                     primary_key=True,default=uuid.uuid4)
+    email:Mapped[str]=mapped_column(String(320),unique=True,index=True)
+    password_hash:Mapped[str]=mapped_column(String(255))
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),server_default=func.now())
 class Document(Base):
     __tablename__="documents"
 
@@ -61,7 +70,7 @@ class Conversation(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     owner_id: Mapped[str] = mapped_column(sqlalchemy.String(64), index=True, default="public")
     created_at: Mapped[datetime] = mapped_column(sqlalchemy.DateTime(timezone=True), server_default=sqlalchemy.func.now())
-
+    title:Mapped[str|None]=mapped_column(String(120),nullable=True)
     messages: Mapped[list["Message"]] = relationship(
         back_populates="conversation",
         cascade="all, delete-orphan",

@@ -2,11 +2,12 @@ import io
 import logging
 import uuid
 
+from pypdf import PdfReader
+
 from app.db import SessionLocal
 from app.models import Chunk, Document
 from app.services.chunking import chunk_text
 from app.services.embeddings import embed_passages
-from pypdf import PdfReader
 
 log = logging.getLogger(__name__)
 

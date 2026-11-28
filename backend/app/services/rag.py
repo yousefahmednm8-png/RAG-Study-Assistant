@@ -42,9 +42,9 @@ def build_prompt(question: str, chunks: list[dict]) -> str:
     return PROMPT.format(question=question, context="\n\n".join(parts))
 
 
-def answer_question(
+def retrieve_chunks(
     db: Session, owner_id: str, question: str, top_k: int | None = None
-) -> tuple[str, list[dict]]:
+) -> list[dict]:
     top_k = top_k or settings.default_top_k
 
     candidates = dense_search(db, owner_id, embed_query(question), settings.retrieve_k)
@@ -52,8 +52,13 @@ def answer_question(
         keyword_hits = fts_search(db, owner_id, question, settings.retrieve_k)
         candidates = rrf(candidates, keyword_hits, limit=settings.retrieve_k)
 
-    chunks = rerank(question, candidates, top_k)
+    return rerank(question, candidates, top_k)
+
+
+def answer_question(
+    db: Session, owner_id: str, question: str, top_k: int | None = None
+) -> tuple[str, list[dict]]:
+    chunks = retrieve_chunks(db, owner_id, question, top_k)
     if not chunks:
         return NO_ANSWER, []
-
     return generate(build_prompt(question, chunks)), chunks
