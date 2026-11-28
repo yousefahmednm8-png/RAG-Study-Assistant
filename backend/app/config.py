@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config=SettingsConfigDict(env_file=os.path.join(os.path.dirname(os.path.dirname(__file__)),".env"),extra="ignore")
     database_url :str
-    cors_origins:list[str]=["http://localhost:3000"]
+    cors_origins:list[str]=["http://localhost:3000","http://localhost:3002","http://127.0.0.1:3002"]
 
     embedding_model :str="intfloat/multilingual-e5-base"
     embedding_dim : int =768

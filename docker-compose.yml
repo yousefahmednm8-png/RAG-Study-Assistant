@@ -21,7 +21,7 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql+psycopg://rag_user:yousef00@db:5432/rag
-      CORS_ORIGINS: '["http://localhost:3000"]'
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:3002","http://127.0.0.1:3002"]'
       LLM_PROVIDER: gemini
     depends_on:
       db:
