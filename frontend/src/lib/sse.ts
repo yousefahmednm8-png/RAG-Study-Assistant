@@ -12,7 +12,6 @@ export interface ChatStreamMeta {
 
 export interface StreamChatOptions {
   apiUrl: string;
-  accessToken: string | null;
   body: ChatRequest;
   signal?: AbortSignal;
   onMeta?: (meta: ChatStreamMeta) => void;
@@ -58,13 +57,12 @@ function errorMessage(cause: unknown, fallback: string): string {
 }
 
 export async function streamChat(options: StreamChatOptions): Promise<void> {
-  const { apiUrl, accessToken, body, signal, onMeta, onToken, onDone, onError } = options;
+  const { apiUrl, body, signal, onMeta, onToken, onDone, onError } = options;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "text/event-stream",
   };
-  if (accessToken) headers["Authorization"] = `Bearer ${accessToken}`;
 
   let response: Response;
   try {

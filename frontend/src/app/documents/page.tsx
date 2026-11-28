@@ -1,13 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useAuth } from "@/components/auth-provider";
 import Link from "next/link";
 import { listDocuments, uploadDocument, deleteDocument } from "@/lib/api";
 import type { DocumentOut } from "@/lib/types";
 
 export default function DocumentsPage() {
-  const { loading } = useAuth();
   const [docs, setDocs] = useState<DocumentOut[]>([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,11 +20,9 @@ export default function DocumentsPage() {
   };
 
   useEffect(() => {
-    if (!loading) {
-      const t = setTimeout(() => { void refresh(); }, 0);
-      return () => clearTimeout(t);
-    }
-  }, [loading]);
+    const t = setTimeout(() => { void refresh(); }, 0);
+    return () => clearTimeout(t);
+  }, []);
 
   // Poll while any document is processing
   useEffect(() => {
@@ -58,8 +54,6 @@ export default function DocumentsPage() {
       setError(e instanceof Error ? e.message : "Delete failed");
     }
   };
-
-  if (loading) return <div className="flex h-screen items-center justify-center">Loading…</div>;
 
   return (
     <div className="min-h-screen bg-zinc-50 p-6 dark:bg-zinc-950">

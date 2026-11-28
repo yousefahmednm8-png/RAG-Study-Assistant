@@ -2,26 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { useAuth } from "@/components/auth-provider";
 import { useChatStream } from "@/hooks/use-chat-stream";
 import { listConversations, removeConversation } from "@/lib/storage";
 import { deleteConversation } from "@/lib/api";
 import type { ConversationSummary } from "@/lib/types";
 
 export default function ChatPage() {
-  const router = useRouter();
-  const { user, loading, logout } = useAuth();
   const chat = useChatStream();
   const [input, setInput] = useState("");
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
-
-  useEffect(() => {
-    if (!loading && !user) {
-      const t = setTimeout(() => router.push("/login"), 0);
-      return () => clearTimeout(t);
-    }
-  }, [loading, user, router]);
 
   useEffect(() => {
     const t = setTimeout(() => setConversations(listConversations()), 0);
@@ -54,8 +43,6 @@ export default function ChatPage() {
     if (chat.conversationId === id) chat.clear();
   };
 
-  if (loading) return <div className="flex h-screen items-center justify-center">Loading…</div>;
-
   return (
     <div className="flex h-screen bg-zinc-50 dark:bg-zinc-950">
       {/* Sidebar */}
@@ -82,10 +69,6 @@ export default function ChatPage() {
           <Link href="/documents" className="text-sm text-blue-600 hover:underline">Documents</Link>
           <br />
           <Link href="/settings" className="text-sm text-blue-600 hover:underline">Settings</Link>
-          <br />
-          <button onClick={logout} className="mt-2 text-sm text-red-500 hover:underline">
-            Sign out
-          </button>
         </div>
       </aside>
 

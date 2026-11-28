@@ -31,7 +31,7 @@ jobs:
           uv sync
       - run: |
           cd backend
-          JWT_SECRET=test-secret-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx uv run pytest -q
+          uv run pytest -q
         env:
           DATABASE_URL: postgresql+psycopg://rag_user:yousef00@localhost:5432/rag
 

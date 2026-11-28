@@ -32,7 +32,7 @@ export function useChatStream() {
       const text = question.trim();
       if (!text || streamingRef.current) return;
 
-      const { apiUrl, accessToken } = loadSettings();
+      const { apiUrl } = loadSettings();
       const controller = new AbortController();
       controllerRef.current = controller;
       streamingRef.current = true;
@@ -57,7 +57,6 @@ export function useChatStream() {
       try {
         await streamChat({
           apiUrl,
-          accessToken,
           signal: controller.signal,
           body: { question: text, conversation_id: conversationRef.current, top_k: topK },
           onMeta: ({ conversation_id, sources: metaSources }) => {

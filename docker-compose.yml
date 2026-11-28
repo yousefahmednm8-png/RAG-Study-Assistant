@@ -21,9 +21,6 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql+psycopg://rag_user:yousef00@db:5432/rag
-      JWT_SECRET: change-me-in-production
-      ACCESS_TOKEN_MINUTES: "720"
-      ALLOW_REGISTRATION: "true"
       CORS_ORIGINS: '["http://localhost:3000"]'
       LLM_PROVIDER: gemini
     depends_on:

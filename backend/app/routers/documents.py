@@ -19,11 +19,9 @@ from app.models import Document
 from app.schemas import DocumentOut
 from app.services.ingestion import process_document
 
-from app.security import get_current_user, get_owner_id
+from app.security import get_owner_id
 
-router = APIRouter(
-    prefix="/documents", tags=["documents"], dependencies=[Depends(get_current_user)]
-)
+router = APIRouter(prefix="/documents", tags=["documents"])
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt"}
 

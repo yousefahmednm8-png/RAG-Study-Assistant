@@ -25,9 +25,6 @@ dependencies = [
     "uvicorn>=0.54.0",
     "httpx>=0.28.1",
     "google-genai>=2.33.0",
-    "pyjwt>=2.15.1",
-    "pwdlib[argon2]>=0.3.1",
-    "email-validator>=2.4.0",
     "bitsandbytes>=0.50.2",
     "accelerate>=1.15.0",
 ]
@@ -35,3 +32,8 @@ dependencies = [
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["src*"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

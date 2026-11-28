@@ -1,12 +1,5 @@
-import type {
-  ChatRequest,
-  ChatResponse,
-  DocumentOut,
-  MessageOut,
-  TokenOut,
-  UserOut,
-} from "./types";
-import { loadSettings, saveSettings } from "./storage";
+import type { ChatRequest, ChatResponse, DocumentOut, MessageOut } from "./types";
+import { loadSettings } from "./storage";
 
 export { DEFAULT_SETTINGS } from "./storage";
 
@@ -44,32 +37,15 @@ function apiUrl(): string {
   return loadSettings().apiUrl.replace(/\/+$/, "");
 }
 
-function authHeaders(): HeadersInit {
-  const { accessToken } = loadSettings();
-  const headers: Record<string, string> = {};
-  if (accessToken) headers["Authorization"] = `Bearer ${accessToken}`;
-  return headers;
-}
-
-async function request<T>(path: string, init: RequestInit = {}, auth = true): Promise<T> {
-  const headers = new Headers(init.headers);
-  if (auth) {
-    const authH = authHeaders() as Record<string, string>;
-    for (const [k, v] of Object.entries(authH)) headers.set(k, v);
-  }
-
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${apiUrl()}${path}`, { ...init, headers });
+    response = await fetch(`${apiUrl()}${path}`, init);
   } catch (cause) {
     throw new ApiError(0, cause instanceof Error ? cause.message : "Network error");
   }
   if (!response.ok) {
-    const msg = await errorText(response);
-    if (response.status === 401) {
-      saveSettings({ apiUrl: loadSettings().apiUrl, accessToken: null, user: null });
-    }
-    throw new ApiError(response.status, msg);
+    throw new ApiError(response.status, await errorText(response));
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
@@ -85,48 +61,17 @@ function query(path: string, params: Record<string, number | undefined>): string
 }
 
 export function health(): Promise<{ status: string }> {
-  return request<{ status: string }>("/health", undefined, false);
-}
-
-export function register(email: string, password: string, inviteCode?: string): Promise<UserOut> {
-  return request<UserOut>("/auth/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password, invite_code: inviteCode || null }),
-  }, false);
-}
-
-export function login(email: string, password: string): Promise<TokenOut> {
-  const body = new URLSearchParams({ username: email, password });
-  return request<TokenOut>("/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-  }, false);
-}
-
-export function me(): Promise<UserOut> {
-  return request<UserOut>("/auth/me");
+  return request<{ status: string }>("/health");
 }
 
 export function listDocuments(limit?: number, offset?: number): Promise<DocumentOut[]> {
   return request<DocumentOut[]>(query("/documents", { limit, offset }));
 }
 
-export async function uploadDocument(
-  file: File,
-  onProgress?: (percent: number) => void,
-): Promise<DocumentOut> {
+export async function uploadDocument(file: File): Promise<DocumentOut> {
   const body = new FormData();
   body.append("file", file);
-  onProgress?.(0);
-  const document = await request<DocumentOut>("/documents", { method: "POST", body });
-  onProgress?.(100);
-  return document;
-}
-
-export function getDocument(id: string): Promise<DocumentOut> {
-  return request<DocumentOut>(`/documents/${encodeURIComponent(id)}`);
+  return request<DocumentOut>("/documents", { method: "POST", body });
 }
 
 export function deleteDocument(id: string): Promise<void> {
@@ -147,8 +92,8 @@ export function getMessages(id: string, limit?: number, offset?: number): Promis
   );
 }
 
-export function listConversations(limit?: number): Promise<{ id: string; title: string | null; created_at: string }[]> {
-  return request(`/chat/conversations${limit ? `?limit=${limit}` : ""}`);
+export function listConversations(): Promise<{ id: string; title: string | null; created_at: string }[]> {
+  return request("/chat/conversations");
 }
 
 export function deleteConversation(id: string): Promise<void> {

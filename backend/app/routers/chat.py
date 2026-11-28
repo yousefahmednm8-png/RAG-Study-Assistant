@@ -11,13 +11,13 @@ from sqlalchemy.orm import Session
 from app.db import SessionLocal, get_db
 from app.models import Conversation, Message
 from app.schemas import ChatRequest, ChatResponse, ConversationOut, MessageOut, SourceOut
-from app.security import get_current_user, get_owner_id
+from app.security import get_owner_id
 from app.services.llm import LLMError, generate_stream
 from app.services.rag import NO_ANSWER, answer_question, build_prompt, retrieve_chunks
 
 log = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/chat", tags=["chat"], dependencies=[Depends(get_current_user)])
+router = APIRouter(prefix="/chat", tags=["chat"])
 
 
 # ------------------------------------------------------------------ helpers

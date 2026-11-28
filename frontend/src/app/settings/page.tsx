@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useAuth } from "@/components/auth-provider";
 import { health } from "@/lib/api";
 import { loadSettings, saveSettings } from "@/lib/storage";
 
 export default function SettingsPage() {
-  const { user, logout } = useAuth();
   const [apiUrl, setApiUrl] = useState(() => loadSettings().apiUrl);
   const [healthStatus, setHealthStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -52,12 +50,6 @@ export default function SettingsPage() {
             </button>
           </div>
           {healthStatus && <p className="mt-2 text-sm text-zinc-500">Health: {healthStatus}</p>}
-        </div>
-        <div className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-          <p className="text-sm">Signed in as <strong>{user?.email}</strong></p>
-          <button onClick={logout} className="mt-2 rounded bg-red-600 px-3 py-1 text-sm text-white">
-            Sign out
-          </button>
         </div>
       </div>
     </div>

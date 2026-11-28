@@ -5,8 +5,6 @@ const CONVERSATIONS_KEY = "rag-conversations";
 
 export const DEFAULT_SETTINGS: Settings = {
   apiUrl: process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000",
-  accessToken: null,
-  user: null,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -23,8 +21,6 @@ export function loadSettings(): Settings {
         typeof parsed.apiUrl === "string" && parsed.apiUrl.trim()
           ? parsed.apiUrl
           : DEFAULT_SETTINGS.apiUrl,
-      accessToken: typeof parsed.accessToken === "string" ? parsed.accessToken : null,
-      user: isRecord(parsed.user) ? (parsed.user as unknown as Settings["user"]) : null,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

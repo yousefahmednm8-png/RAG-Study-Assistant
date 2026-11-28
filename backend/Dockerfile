@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY pyproject.toml ./
 RUN pip install --no-cache-dir uv && uv pip install --system -r pyproject.toml 2>/dev/null; \
     pip install --no-cache-dir fastapi uvicorn[standard] sqlalchemy psycopg[binary] pgvector \
-      pydantic-settings python-dotenv pyjwt "pwdlib[argon2]" email-validator \
+      pydantic-settings python-dotenv \
       sentence-transformers httpx google-genai
 
 COPY . .
