@@ -36,7 +36,7 @@ Next.js 16 (App Router)  ──HTTP/SSE──▶  FastAPI  ──▶  Postgres +
 ## Performance
 
 - **VRAM:** loading embedder + reranker in fp16 saves ~1.6 GB (50%): 3226 MB → 1622 MB.
-- **Quality impact of fp16:** embedding cosine fp32 vs fp16 ≈ 1.0001–1.0004; rerank score diff ≈ 0.00004; ranking identical.
+- **Quality impact of fp16:** embedding cosine similarity fp32 vs fp16 ≥ 0.9999 (max abs diff ≈ 1.7e-4); rerank score diff ≈ 4e-5; ranking identical.
 - int8 was measured and rejected: it used **+494 MB more** VRAM and degraded Arabic rerank scores.
 
 ## Quick Start
@@ -49,15 +49,17 @@ Python 3.10+, Node 20+, Postgres 16 with pgvector, (optional) Ollama
 cd backend
 cp .env.example .env          # fill in GEMINI_API_KEY if using Gemini
 uv sync
-uv run uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.main:app --reload --port 8001
 ```
-Verify: `curl http://127.0.0.1:8000/health`
+Verify: `curl http://127.0.0.1:8001/health`
+
+(If ports 8000/3000 are free on your machine, use those instead and update `CORS_ORIGINS` / `NEXT_PUBLIC_API_URL`.)
 
 ### Frontend
 ```bash
 cd frontend
 npm install
-npm run dev                   # http://localhost:3000
+NEXT_PUBLIC_API_URL=http://127.0.0.1:8001 npm run dev -- -p 3002   # http://localhost:3002
 ```
 Point the UI at a different backend in **Settings → Backend URL**, or set `NEXT_PUBLIC_API_URL` before `npm run dev`.
 
@@ -68,7 +70,7 @@ docker compose up
 
 ## API
 
-OpenAPI docs at `http://localhost:8000/docs`. No token or header is needed.
+OpenAPI docs at `http://localhost:8001/docs`. No token or header is needed.
 
 - `GET /health`
 - `GET/POST/DELETE /documents`, `GET /documents/{id}`
@@ -78,6 +80,9 @@ OpenAPI docs at `http://localhost:8000/docs`. No token or header is needed.
 ## Tests
 ```bash
 cd backend && CUDA_VISIBLE_DEVICES="" uv run pytest -q   # 9 passed
+
+## Evaluations
+`evaluations/` contains an offline retrieval ablation harness (dense vs. BM25 vs. hybrid RRF, with and without the cross-encoder reranker) over 100 labeled questions against the bundled study guide. It runs against the legacy FAISS index in `data/vector_store/`; results are committed under `evaluations/results/`. Run with `cd evaluations && python evaluate.py`.
 cd frontend && npm run lint && npm run build
 ```
 

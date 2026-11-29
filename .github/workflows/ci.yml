@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat--fastapi-backend"]
   pull_request:
     branches: [main]
 
@@ -14,7 +14,7 @@ jobs:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: rag_user
-          POSTGRES_PASSWORD: yousef00
+          POSTGRES_PASSWORD: change-me-in-production
           POSTGRES_DB: rag
         ports:
           - 5432:5432
@@ -31,9 +31,9 @@ jobs:
           uv sync
       - run: |
           cd backend
-          uv run pytest -q
+          CUDA_VISIBLE_DEVICES="" uv run pytest -q
         env:
-          DATABASE_URL: postgresql+psycopg://rag_user:yousef00@localhost:5432/rag
+          DATABASE_URL: postgresql+psycopg://rag_user:change-me-in-production@localhost:5432/rag
 
   frontend:
     runs-on: ubuntu-latest
