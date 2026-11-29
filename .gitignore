@@ -20,6 +20,7 @@ env/
 data/uploads/
 data/*.pdf
 data/*.txt
+graphify-out/
 
 # --- OS ---
 .DS_Store
