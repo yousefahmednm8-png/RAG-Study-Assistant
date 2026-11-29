@@ -72,6 +72,6 @@ def process_document(doc_id: uuid.UUID, filename: str, data: bytes) -> None:
             log.exception("Ingestion failed for document %s", doc_id)
             doc = db.get(Document, doc_id)
             if doc is not None:
-                doc.status = "failed"
+                doc.status = "error"
                 doc.error = str(exc)[:500]
                 db.commit()

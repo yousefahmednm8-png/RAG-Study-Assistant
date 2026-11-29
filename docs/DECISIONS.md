@@ -8,7 +8,7 @@
 ## ADR-2: fp16 for embedding and reranker models
 **Decision:** Load both models with `model_kwargs={"torch_dtype": torch.float16}`.
 **Why:** Saves ~1.6 GB VRAM (50%): 3226 MB → 1622 MB. CUDA tensor cores make fp16 faster.
-**Quality impact (measured):** embedding cosine fp32 vs fp16 ≈ 1.0001–1.0004 (max abs diff 0.00017); rerank score diff ≈ 0.00004; ranking identical.
+**Quality impact (measured):** embedding cosine similarity fp32 vs fp16 ≥ 0.9999 (max abs diff ≈ 1.7e-4); rerank score diff ≈ 4e-5; ranking identical.
 **Caveat:** on CPU fp16 can be slower/unstable; re-run the comparison if switching models. int8 was also measured and rejected (see ADR-5).
 
 ## ADR-3: pgvector instead of FAISS
