@@ -4,18 +4,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChatStream } from "@/hooks/use-chat-stream";
 import { deleteConversation, listConversations as listServerConversations } from "@/lib/api";
+import { usePrefs } from "@/components/preferences-provider";
+import { PreferencesControls } from "@/components/preferences-controls";
+import { t } from "@/lib/i18n";
 import {
   listConversations as listLocalConversations,
   removeConversation,
 } from "@/lib/storage";
 import type { ConversationSummary, SourceOut } from "@/lib/types";
 
-const SUGGESTIONS = [
-  "Explain the key idea in simple terms",
-  "Summarize this chapter in 5 bullets",
-  "Create 5 practice questions with answers",
-  "Compare the two main concepts",
-];
 
 function Icon({ path, className }: { path: string; className?: string }) {
   return (
@@ -88,15 +85,17 @@ function SourcePanel({
   activeSource: string | null;
   onSelect: (id: string) => void;
 }) {
+  const { lang } = usePrefs();
+  const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
   if (sources.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-zinc-300 p-5 text-center dark:border-zinc-700">
         <Icon path={icons.sparkle} className="mx-auto h-6 w-6 text-zinc-400" />
         <p className="mt-2 text-sm font-medium text-zinc-600 dark:text-zinc-300">
-          No sources yet
+          {tr("noSources")}
         </p>
         <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-          Ask a question and the passages used to answer it will appear here.
+          {tr("noSourcesHint")}
         </p>
       </div>
     );
@@ -146,6 +145,8 @@ function SourcePanel({
 
 export default function ChatPage() {
   const chat = useChatStream();
+  const { lang } = usePrefs();
+  const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
   const [input, setInput] = useState("");
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [listError, setListError] = useState<string | null>(null);
@@ -240,7 +241,7 @@ export default function ChatPage() {
 
   const activeTitle =
     conversations.find((conversation) => conversation.id === chat.conversationId)?.title ??
-    "New study session";
+    tr("newSession");
 
   return (
     <div className="flex h-dvh flex-col bg-[var(--background)] text-[var(--foreground)]">
@@ -257,7 +258,7 @@ export default function ChatPage() {
           <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm">
             <Icon path={icons.book} className="h-4 w-4" />
           </span>
-          <span className="text-sm font-semibold">Study Assistant</span>
+          <span className="text-sm font-semibold">{tr("appTitle")}</span>
         </Link>
         <div className="flex items-center gap-1">
           <Link
@@ -267,10 +268,11 @@ export default function ChatPage() {
           >
             <Icon path={icons.doc} className="h-5 w-5" />
           </Link>
+          <PreferencesControls />
           <Link
             href="/settings"
             className="rounded-lg p-2 text-zinc-600 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            aria-label="Settings"
+            aria-label={tr("settings")}
           >
             <Icon path={icons.settings} className="h-5 w-5" />
           </Link>
@@ -298,9 +300,10 @@ export default function ChatPage() {
               <Icon path={icons.book} className="h-5 w-5" />
             </span>
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">Study Assistant</p>
-              <p className="text-[11px] text-zinc-500">Cited answers from your docs</p>
+              <p className="truncate text-sm font-semibold">{tr("appTitle")}</p>
+              <p className="text-[11px] text-zinc-500">{tr("tagline")}</p>
             </div>
+            <PreferencesControls />
           </div>
 
           <div className="px-3">
@@ -310,7 +313,7 @@ export default function ChatPage() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 px-3 py-2 text-sm font-medium text-white transition hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
             >
               <Icon path={icons.plus} className="h-4 w-4" />
-              New chat
+              {tr("newChat")}
             </button>
           </div>
 
@@ -320,7 +323,7 @@ export default function ChatPage() {
             </p>
             {conversations.length === 0 ? (
               <p className="px-2 text-xs leading-relaxed text-zinc-500">
-                No conversations yet. Ask your first question.
+                {tr("noConversations")}
               </p>
             ) : (
               <ul className="space-y-1">
@@ -389,7 +392,7 @@ export default function ChatPage() {
               className="flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800 xl:hidden"
             >
               <Icon path={icons.sparkle} className="h-4 w-4" />
-              Sources
+              {tr("sources")}
               {visibleSources.length > 0 && (
                 <span className="rounded-full bg-indigo-600 px-1.5 text-[10px] font-semibold text-white">
                   {visibleSources.length}
@@ -412,24 +415,29 @@ export default function ChatPage() {
                     <Icon path={icons.sparkle} className="h-6 w-6" />
                   </div>
                   <h2 className="mt-4 text-xl font-semibold tracking-tight">
-                    Ask your documents anything
+                    {tr("heroTitle")}
                   </h2>
                   <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-zinc-500">
                     Upload a PDF or TXT, then ask for explanations, summaries, or practice
                     questions. Every answer points back to the passage it came from.
                   </p>
                   <div className="mt-5 grid gap-2 sm:grid-cols-2">
-                    {SUGGESTIONS.map((suggestion) => (
+                    {[
+                      { key: "explain", text: tr("explain") },
+                      { key: "summarize", text: tr("summarize") },
+                      { key: "practice", text: tr("practice") },
+                      { key: "compare", text: tr("compare") },
+                    ].map((suggestion) => (
                       <button
-                        key={suggestion}
+                        key={suggestion.key}
                         type="button"
                         onClick={() => {
-                          setInput(suggestion);
+                          setInput(suggestion.text);
                           textareaRef.current?.focus();
                         }}
                         className="rounded-xl border border-zinc-200 px-3 py-2.5 text-left text-sm text-zinc-600 transition hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-200"
                       >
-                        {suggestion}
+                        {suggestion.text}
                       </button>
                     ))}
                   </div>
@@ -438,7 +446,7 @@ export default function ChatPage() {
                     className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-indigo-600 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:text-indigo-400"
                   >
                     <Icon path={icons.plus} className="h-4 w-4" />
-                    Add your first document
+                    {tr("addFirstDoc")}
                   </Link>
                 </section>
               )}
@@ -516,7 +524,7 @@ export default function ChatPage() {
                 className="sticky bottom-4 mx-auto flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 shadow-lg transition hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
               >
                 <Icon path={icons.down} className="h-3.5 w-3.5" />
-                Jump to latest
+                {tr("jumpToLatest")}
               </button>
             )}
           </div>
@@ -573,9 +581,9 @@ export default function ChatPage() {
         {/* Desktop sources rail */}
         <aside className="hidden w-80 shrink-0 flex-col border-l border-zinc-200 bg-white/50 dark:border-zinc-800 dark:bg-zinc-900/30 xl:flex">
           <div className="border-b border-zinc-200 px-4 py-4 dark:border-zinc-800">
-            <h2 className="text-sm font-semibold">Sources</h2>
+            <h2 className="text-sm font-semibold">{tr("sources")}</h2>
             <p className="text-[11px] text-zinc-500">
-              Passages used in the latest answer
+              {tr("sourcesLatest")}
             </p>
           </div>
           <div className="flex-1 overflow-y-auto p-3">
@@ -600,8 +608,8 @@ export default function ChatPage() {
           <div className="absolute inset-y-0 right-0 flex w-full max-w-sm flex-col border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
             <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
               <div>
-                <h2 className="text-sm font-semibold">Sources</h2>
-                <p className="text-[11px] text-zinc-500">{visibleSources.length} passages</p>
+                <h2 className="text-sm font-semibold">{tr("sources")}</h2>
+                <p className="text-[11px] text-zinc-500">{visibleSources.length} {tr("sourcesCount")}</p>
               </div>
               <button
                 type="button"

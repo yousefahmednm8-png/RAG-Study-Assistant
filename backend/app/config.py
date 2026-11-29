@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     default_top_k:int =5
     use_hybrid:bool=False
 
-    max_upload_mb: int = 20
+    max_upload_mb: int = 100
 
     llm_provider:str='ollama'
 

@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteDocument, listDocuments, uploadDocument } from "@/lib/api";
 import type { DocumentOut, DocumentStatus } from "@/lib/types";
+import { usePrefs } from "@/components/preferences-provider";
+import { PreferencesControls } from "@/components/preferences-controls";
+import { t } from "@/lib/i18n";
 
-const MAX_MB = 20;
+const MAX_MB = 100;
 const ACCEPTED = [".pdf", ".txt"];
 
 function Icon({ path, className }: { path: string; className?: string }) {
@@ -64,6 +67,8 @@ function formatSize(bytes: number) {
 }
 
 export default function DocumentsPage() {
+  const { lang } = usePrefs();
+  const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
   const [docs, setDocs] = useState<DocumentOut[]>([]);
   const [uploading, setUploading] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -146,15 +151,16 @@ export default function DocumentsPage() {
               <Icon path={icons.back} className="h-5 w-5" />
             </Link>
             <div>
-              <h1 className="text-lg font-semibold tracking-tight">Documents</h1>
+              <h1 className="text-lg font-semibold tracking-tight">{tr("documents")}</h1>
               <p className="text-xs text-zinc-500">PDF and TXT files your assistant can cite</p>
             </div>
           </div>
+          <PreferencesControls />
           <Link
             href="/settings"
             className="rounded-xl border border-zinc-200 px-3 py-2 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
-            Settings
+            {tr("settings")}
           </Link>
         </div>
       </header>
@@ -162,9 +168,9 @@ export default function DocumentsPage() {
       <main className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
         <section className="grid gap-3 sm:grid-cols-3">
           {[
-            { label: "Total documents", value: docs.length },
-            { label: "Ready to search", value: ready },
-            { label: "Processing", value: processing },
+            { label: tr("totalDocs"), value: docs.length },
+            { label: tr("readyToSearch"), value: ready },
+            { label: tr("processing"), value: processing },
           ].map((stat) => (
             <div
               key={stat.label}
@@ -200,10 +206,10 @@ export default function DocumentsPage() {
               <Icon path={icons.upload} className="h-6 w-6" />
             </span>
             <span className="mt-3 text-sm font-semibold">
-              {uploading ? "Uploading and indexing…" : "Drop a PDF or TXT here"}
+              {uploading ? "Uploading and indexing…" : tr("dropHere")}
             </span>
             <span className="mt-1 text-xs text-zinc-500">
-              {uploading ?? `or click to browse · up to ${MAX_MB} MB`}
+              {uploading ?? tr("dropOrBrowse")}
             </span>
             <input
               id="document-upload"
@@ -265,7 +271,7 @@ export default function DocumentsPage() {
               <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-300">
                 <Icon path={icons.doc} className="h-6 w-6" />
               </span>
-              <h3 className="mt-3 text-sm font-semibold">No documents yet</h3>
+              <h3 className="mt-3 text-sm font-semibold">{tr("noDocs")}</h3>
               <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-zinc-500">
                 Upload your first study guide, lecture note, or textbook chapter. The assistant
                 will cite the exact page and passage in every answer.
@@ -304,7 +310,7 @@ export default function DocumentsPage() {
                       aria-label={`Delete ${doc.filename}`}
                     >
                       <Icon path={icons.trash} className="h-3.5 w-3.5" />
-                      Delete
+                      {tr("delete")}
                     </button>
                   </li>
                 );

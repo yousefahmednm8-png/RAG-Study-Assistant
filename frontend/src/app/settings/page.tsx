@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { health as checkBackendHealth } from "@/lib/api";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "@/lib/storage";
+import { usePrefs } from "@/components/preferences-provider";
+import { PreferencesControls } from "@/components/preferences-controls";
+import { t } from "@/lib/i18n";
 
 function Icon({ path, className }: { path: string; className?: string }) {
   return (
@@ -43,6 +46,8 @@ function normalizeUrl(value: string) {
 }
 
 export default function SettingsPage() {
+  const { lang } = usePrefs();
+  const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
   const [apiUrl, setApiUrl] = useState(() => loadSettings().apiUrl);
   const [saved, setSaved] = useState(false);
   const [health, setHealth] = useState<Health>({ state: "idle", message: "Not checked yet" });
@@ -111,9 +116,10 @@ export default function SettingsPage() {
             <Icon path={icons.back} className="h-5 w-5" />
           </Link>
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">Settings</h1>
+            <h1 className="text-lg font-semibold tracking-tight">{tr("settings")}</h1>
             <p className="text-xs text-zinc-500">Connection and retrieval pipeline</p>
           </div>
+          <PreferencesControls />
         </div>
       </header>
 

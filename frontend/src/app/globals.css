@@ -6,19 +6,25 @@
   color-scheme: light;
 }
 
+html.dark {
+  --background: #0b0b0c;
+  --foreground: #ededed;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --background: #0b0b0c;
+    --foreground: #ededed;
+    color-scheme: dark;
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0b0b0c;
-    --foreground: #ededed;
-    color-scheme: dark;
-  }
 }
 
 html {
@@ -50,8 +56,12 @@ body {
   scrollbar-color: #c4c4c8 transparent;
 }
 
+html.dark * {
+  scrollbar-color: #3f3f46 transparent;
+}
+
 @media (prefers-color-scheme: dark) {
-  * {
+  :root:not(.light) * {
     scrollbar-color: #3f3f46 transparent;
   }
 }
