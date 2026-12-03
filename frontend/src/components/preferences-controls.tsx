@@ -50,11 +50,11 @@ export function PreferencesControls() {
             <TooltipContent>{t(lang, "theme")}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="min-w-40">
-            <DropdownMenuLabel>{t(lang, "theme")}</DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={theme}
               onValueChange={(value) => setTheme(value as Theme)}
             >
+              <DropdownMenuLabel>{t(lang, "theme")}</DropdownMenuLabel>
               <DropdownMenuRadioItem value="light">
                 <SunIcon aria-hidden="true" />
                 {t(lang, "light")}
@@ -92,11 +92,11 @@ export function PreferencesControls() {
             <TooltipContent>{t(lang, "language")}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="min-w-40">
-            <DropdownMenuLabel>{t(lang, "language")}</DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={lang}
               onValueChange={(value) => setLang(value as Lang)}
             >
+              <DropdownMenuLabel>{t(lang, "language")}</DropdownMenuLabel>
               <DropdownMenuRadioItem value="en">English</DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="ar">العربية</DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
