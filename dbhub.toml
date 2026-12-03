@@ -1,0 +1,18 @@
+# DBHub config for the local app database.
+# Credentials come from $DATABASE_URI — never commit a DSN here.
+[[sources]]
+id = "app"
+dsn = "${DATABASE_URI}"
+lazy = true
+connection_timeout = 15
+query_timeout = 30
+
+[[tools]]
+name = "execute_sql"
+source = "app"
+readonly = true
+max_rows = 500
+
+[[tools]]
+name = "search_objects"
+source = "app"

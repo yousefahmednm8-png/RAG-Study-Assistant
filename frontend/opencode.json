@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "shadcn": {
+        "type": "local",
+        "command": ["npx", "-y", "shadcn@4.23.1", "mcp"],
+        "timeout": { "startup": 120000 }
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "postgres": {
+        "type": "local",
+        "command": ["npx", "-y", "@bytebase/dbhub@2.1.0", "--config", "./dbhub.toml"],
+        "environment": {
+          "DATABASE_URI": "{env:DATABASE_URI}"
+        },
+        "disabled": true,
+        "timeout": { "startup": 90000 }
+      }
+    }
+  }
+}

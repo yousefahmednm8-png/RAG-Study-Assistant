@@ -29,3 +29,5 @@ Thumbs.db
 # --- Editors / IDEs ---
 .vscode/
 .idea/
+# --- Playwright MCP artifacts ---
+.playwright-mcp/
