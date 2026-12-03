@@ -1,49 +1,108 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { usePrefs } from "@/components/preferences-provider";
-import { t } from "@/lib/i18n";
+import { LanguagesIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import { usePrefs, type Theme } from "@/components/preferences-provider";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, type Lang } from "@/lib/i18n";
+
+const themeIcon: Record<Theme, typeof SunIcon> = {
+  light: SunIcon,
+  dark: MoonIcon,
+  system: MonitorIcon,
+};
 
 export function PreferencesControls() {
-  const { theme, lang, toggleTheme, toggleLang } = usePrefs();
-  const [dark, setDark] = useState(false);
-  useEffect(() => {
-    const resolve = () =>
-      setDark(theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches));
-    resolve();
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    mq.addEventListener("change", resolve);
-    return () => mq.removeEventListener("change", resolve);
-  }, [theme]);
+  const { theme, lang, setTheme, setLang } = usePrefs();
+  const ThemeIcon = themeIcon[theme];
+  const themeLabel = t(lang, theme);
+  const languageLabel = lang === "ar" ? "العربية" : "English";
 
   return (
-    <div className="flex items-center gap-1">
-      <button
-        type="button"
-        onClick={toggleTheme}
-        aria-label={t(lang, "theme")}
-        title={t(lang, "theme")}
-        className="rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-      >
-        {dark ? (
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-          </svg>
-        ) : (
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-          </svg>
-        )}
-      </button>
-      <button
-        type="button"
-        onClick={toggleLang}
-        aria-label={t(lang, "language")}
-        className="rounded-lg px-2 py-1 text-xs font-semibold text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-      >
-        {lang === "ar" ? "EN" : "AR"}
-      </button>
-    </div>
+    <TooltipProvider delay={400}>
+      <div className="flex items-center gap-1">
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-lg"
+                      className="size-11 text-muted-foreground hover:text-foreground"
+                      aria-label={`${t(lang, "theme")}: ${themeLabel}`}
+                    />
+                  }
+                />
+              }
+            >
+              <ThemeIcon aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>{t(lang, "theme")}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end" className="min-w-40">
+            <DropdownMenuLabel>{t(lang, "theme")}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={theme}
+              onValueChange={(value) => setTheme(value as Theme)}
+            >
+              <DropdownMenuRadioItem value="light">
+                <SunIcon aria-hidden="true" />
+                {t(lang, "light")}
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="dark">
+                <MoonIcon aria-hidden="true" />
+                {t(lang, "dark")}
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="system">
+                <MonitorIcon aria-hidden="true" />
+                {t(lang, "system")}
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-lg"
+                      className="size-11 text-muted-foreground hover:text-foreground"
+                      aria-label={`${t(lang, "language")}: ${languageLabel}`}
+                    />
+                  }
+                />
+              }
+            >
+              <LanguagesIcon aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>{t(lang, "language")}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end" className="min-w-40">
+            <DropdownMenuLabel>{t(lang, "language")}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={lang}
+              onValueChange={(value) => setLang(value as Lang)}
+            >
+              <DropdownMenuRadioItem value="en">English</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="ar">العربية</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </TooltipProvider>
   );
 }

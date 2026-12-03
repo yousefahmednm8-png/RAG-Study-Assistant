@@ -1,238 +1,467 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { health as checkBackendHealth } from "@/lib/api";
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "@/lib/storage";
-import { usePrefs } from "@/components/preferences-provider";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ArrowLeftIcon,
+  BookOpenIcon,
+  CheckIcon,
+  CircleDashedIcon,
+  ExternalLinkIcon,
+  FileTextIcon,
+  KeyRoundIcon,
+  LanguagesIcon,
+  LoaderCircleIcon,
+  MonitorIcon,
+  MoonIcon,
+  RotateCcwIcon,
+  SaveIcon,
+  SearchIcon,
+  ServerIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  SunIcon,
+  WrenchIcon,
+} from "lucide-react";
+
 import { PreferencesControls } from "@/components/preferences-controls";
-import { t } from "@/lib/i18n";
+import { usePrefs, type Theme } from "@/components/preferences-provider";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "@/lib/storage";
+import { t, type Lang } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
-function Icon({ path, className }: { path: string; className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d={path} />
-    </svg>
-  );
-}
+type ConnState =
+  | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "ok" }
+  | { kind: "error"; message: string };
 
-const icons = {
-  back: "M19 12H5M12 19l-7-7 7-7",
-  check: "M20 6 9 17l-5-5",
-  alert: "M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
-  link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.5-1.5",
-  layers: "M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5",
-};
+const themeOptions: {
+  value: Theme;
+  label: Parameters<typeof t>[1];
+  icon: typeof SunIcon;
+}[] = [
+  { value: "light", label: "light", icon: SunIcon },
+  { value: "dark", label: "dark", icon: MoonIcon },
+  { value: "system", label: "system", icon: MonitorIcon },
+];
 
-type Health =
-  | { state: "idle"; message: string }
-  | { state: "checking"; message: string }
-  | { state: "ok"; message: string }
-  | { state: "error"; message: string };
+const languageOptions: { value: Lang; label: string; short: string }[] = [
+  { value: "en", label: "English", short: "EN" },
+  { value: "ar", label: "العربية", short: "AR" },
+];
 
-function normalizeUrl(value: string) {
-  const trimmed = value.trim();
-  if (!trimmed) return DEFAULT_SETTINGS.apiUrl;
-  return trimmed.replace(/\/+$/, "");
-}
+const pipeline = [
+  { title: "stepQuestion", desc: "stepQuestionDesc", icon: CircleDashedIcon },
+  { title: "stepEmbed", desc: "stepEmbedDesc", icon: SparklesIcon },
+  { title: "stepSearch", desc: "stepSearchDesc", icon: SearchIcon },
+  { title: "stepRerank", desc: "stepRerankDesc", icon: WrenchIcon },
+  { title: "stepAnswer", desc: "stepAnswerDesc", icon: FileTextIcon },
+] as const;
 
 export default function SettingsPage() {
-  const { lang } = usePrefs();
-  const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
-  const [apiUrl, setApiUrl] = useState(() => loadSettings().apiUrl);
+  const { lang, theme, setTheme, setLang } = usePrefs();
+  const tr = useCallback(
+    (key: Parameters<typeof t>[1]) => t(lang, key),
+    [lang],
+  );
+
+  const [apiUrl, setApiUrl] = useState(DEFAULT_SETTINGS.apiUrl);
   const [saved, setSaved] = useState(false);
-  const [health, setHealth] = useState<Health>({ state: "idle", message: "Not checked yet" });
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [conn, setConn] = useState<ConnState>({ kind: "idle" });
 
   useEffect(() => {
-    return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-    };
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setApiUrl(loadSettings().apiUrl);
   }, []);
 
-  const persist = () => {
-    const normalized = normalizeUrl(apiUrl);
-    setApiUrl(normalized);
-    saveSettings({ apiUrl: normalized });
+  const save = useCallback(() => {
+    saveSettings({ apiUrl: apiUrl.trim() || DEFAULT_SETTINGS.apiUrl });
     setSaved(true);
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => setSaved(false), 2200);
-    return normalized;
-  };
+    window.setTimeout(() => setSaved(false), 1800);
+  }, [apiUrl]);
 
-  const checkHealth = async () => {
-    persist();
-    setHealth({ state: "checking", message: "Checking the backend…" });
+  const check = useCallback(async () => {
+    setConn({ kind: "checking" });
     try {
-      const result = await checkBackendHealth();
-      setHealth(
-        result.status === "ok"
-          ? { state: "ok", message: "Backend is reachable and healthy." }
-          : { state: "error", message: `Unexpected response: ${JSON.stringify(result)}` },
+      const response = await fetch(
+        `${(apiUrl || DEFAULT_SETTINGS.apiUrl).replace(/\/$/, "")}/health`,
+        { headers: { Accept: "application/json" } },
       );
+      if (!response.ok) {
+        setConn({
+          kind: "error",
+          message: `${response.status} ${response.statusText}`.trim(),
+        });
+        return;
+      }
+      const body: unknown = await response.json().catch(() => null);
+      if (
+        body &&
+        typeof body === "object" &&
+        "status" in body &&
+        typeof (body as { status: unknown }).status === "string"
+      ) {
+        setConn({ kind: "ok" });
+      } else {
+        setConn({
+          kind: "error",
+          message: t(lang, "unexpectedResponse").replace(
+            "{value}",
+            JSON.stringify(body),
+          ),
+        });
+      }
     } catch (cause) {
-      setHealth({
-        state: "error",
-        message: cause instanceof Error ? cause.message : "Could not reach the backend",
+      setConn({
+        kind: "error",
+        message: cause instanceof Error ? cause.message : tr("backendUnreachable"),
       });
     }
-  };
-
-  const reset = () => {
-    setApiUrl(DEFAULT_SETTINGS.apiUrl);
-    saveSettings({ apiUrl: DEFAULT_SETTINGS.apiUrl });
-    setSaved(true);
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => setSaved(false), 2200);
-    setHealth({ state: "idle", message: "Reset to the default URL" });
-  };
-
-  const docsUrl = `${normalizeUrl(apiUrl)}/docs`;
-  const healthTone =
-    health.state === "ok"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
-      : health.state === "error"
-        ? "border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
-        : "border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300";
+  }, [apiUrl, lang, tr]);
 
   return (
-    <div className="min-h-dvh bg-[var(--background)] text-[var(--foreground)]">
-      <header className="border-b border-zinc-200 bg-white/70 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/50">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-4 sm:px-6">
+    <div className="reading-desk flex min-h-dvh flex-col bg-background">
+      <header className="sticky top-0 z-20 border-b border-border/70 bg-background/85 backdrop-blur">
+        <div className="mx-auto flex h-16 w-full max-w-5xl items-center gap-2 px-3 sm:px-6">
           <Link
             href="/"
-            className="rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            aria-label="Back to chat"
+            aria-label={tr("backToChat")}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "icon-lg" }),
+              "size-11 shrink-0 text-muted-foreground hover:text-foreground",
+            )}
           >
-            <Icon path={icons.back} className="h-5 w-5" />
+            <ArrowLeftIcon aria-hidden="true" />
           </Link>
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">{tr("settings")}</h1>
-            <p className="text-xs text-zinc-500">Connection and retrieval pipeline</p>
-          </div>
+
+          <div className="flex-1" />
+
           <PreferencesControls />
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
-        <section className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold">Backend connection</h2>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-                The FastAPI server that owns documents, retrieval, and streaming.
-              </p>
-            </div>
-            <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-              local
-            </span>
-          </div>
-
-          <label htmlFor="api-url" className="mt-4 block text-xs font-medium text-zinc-600 dark:text-zinc-300">
-            API base URL
-          </label>
-          <input
-            id="api-url"
-            type="url"
-            inputMode="url"
-            autoComplete="url"
-            spellCheck={false}
-            value={apiUrl}
-            onChange={(event) => setApiUrl(event.target.value)}
-            placeholder="http://127.0.0.1:8001"
-            className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950"
-          />
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={persist}
-              className="rounded-xl bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
-            >
-              {saved ? "Saved" : "Save"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void checkHealth()}
-              className="rounded-xl border border-zinc-200 px-3.5 py-2 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-              Test connection
-            </button>
-            <button
-              type="button"
-              onClick={reset}
-              className="rounded-xl px-3 py-2 text-sm text-zinc-500 transition hover:text-zinc-800 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:text-zinc-200"
-            >
-              Reset
-            </button>
-          </div>
-
-          <p
-            aria-live="polite"
-            className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${healthTone}`}
-          >
-            <Icon
-              path={health.state === "error" ? icons.alert : icons.check}
-              className="mt-0.5 h-3.5 w-3.5 shrink-0"
-            />
-            {health.message}
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-16 pt-7 sm:px-6 sm:pt-9">
+        <div className="max-w-2xl">
+          <h1 className="font-serif text-3xl tracking-tight sm:text-4xl">
+            {tr("settings")}
+          </h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+            {tr("settingsHint")}
           </p>
+        </div>
 
-          <a
-            href={docsUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:text-indigo-400"
-          >
-            <Icon path={icons.link} className="h-3.5 w-3.5" />
-            Open API docs
-          </a>
-        </section>
-
-        <section className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
-              <Icon path={icons.layers} className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="text-sm font-semibold">Retrieval pipeline</h2>
-              <p className="text-xs text-zinc-500">What happens between your question and the answer</p>
-            </div>
-          </div>
-
-          <dl className="mt-4 divide-y divide-zinc-100 dark:divide-zinc-800">
-            {[
-              ["Embedder", "multilingual-e5-base · 768-dim · fp16"],
-              ["Candidate retrieval", "pgvector dense search · top 15"],
-              ["Reranker", "bge-reranker-v2-m3 · cross-encoder · fp16"],
-              ["Final context", "top 5 passages with page metadata"],
-              ["Generation", "Gemini or Ollama · SSE token stream"],
-            ].map(([label, value]) => (
-              <div key={label} className="flex flex-col gap-0.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <dt className="text-xs font-medium text-zinc-500">{label}</dt>
-                <dd className="text-xs text-zinc-700 dark:text-zinc-300">{value}</dd>
+        <div className="mt-7 grid items-start gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+          <Card className="gap-0 py-0 shadow-none">
+            <CardHeader className="border-b border-border/60 px-4 py-4 sm:px-5">
+              <div className="flex items-start gap-3">
+                <span
+                  className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary"
+                  aria-hidden="true"
+                >
+                  <ServerIcon className="size-4" />
+                </span>
+                <div className="min-w-0">
+                  <CardTitle className="text-sm font-semibold tracking-tight">
+                    {tr("backendConn")}
+                  </CardTitle>
+                  <CardDescription className="mt-0.5 text-xs leading-relaxed">
+                    {tr("backendDesc")}
+                  </CardDescription>
+                </div>
               </div>
-            ))}
-          </dl>
-        </section>
+            </CardHeader>
 
-        <section className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <h2 className="text-sm font-semibold">Single-user mode</h2>
-          <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-            This build is intentionally local-first: no login, no accounts, and all documents
-            belong to one owner. Run it on a trusted machine or network. Adding authentication
-            later means reintroducing an owner resolver and a login screen.
-          </p>
-        </section>
+            <CardContent className="px-4 py-4 sm:px-5 sm:py-5">
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="api-url">{tr("apiUrl")}</FieldLabel>
+                  <Input
+                    id="api-url"
+                    value={apiUrl}
+                    onChange={(event) => {
+                      setApiUrl(event.target.value);
+                      setSaved(false);
+                      setConn({ kind: "idle" });
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        save();
+                      }
+                    }}
+                    spellCheck={false}
+                    autoComplete="off"
+                    inputMode="url"
+                    placeholder={DEFAULT_SETTINGS.apiUrl}
+                    className="h-11 font-mono text-[13px]"
+                  />
+                  <FieldDescription>{tr("apiUrlHint")}</FieldDescription>
+                </Field>
+
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="default"
+                    onClick={save}
+                    className="h-11 gap-2 rounded-lg px-3.5"
+                  >
+                    {saved ? (
+                      <CheckIcon className="size-4" aria-hidden="true" />
+                    ) : (
+                      <SaveIcon className="size-4" aria-hidden="true" />
+                    )}
+                    {saved ? tr("save") : tr("saveBtn")}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void check()}
+                    disabled={conn.kind === "checking"}
+                    className="h-11 gap-2 rounded-lg border-border/70 px-3.5"
+                  >
+                    {conn.kind === "checking" ? (
+                      <LoaderCircleIcon
+                        className="size-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ShieldCheckIcon className="size-4" aria-hidden="true" />
+                    )}
+                    {tr("testConn")}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setApiUrl(DEFAULT_SETTINGS.apiUrl);
+                      saveSettings({ apiUrl: DEFAULT_SETTINGS.apiUrl });
+                      setConn({ kind: "idle" });
+                      setSaved(true);
+                      window.setTimeout(() => setSaved(false), 1800);
+                    }}
+                    className="h-11 gap-2 rounded-lg px-3 text-muted-foreground hover:text-foreground"
+                  >
+                    <RotateCcwIcon className="size-4" aria-hidden="true" />
+                    {tr("reset")}
+                  </Button>
+                </div>
+              </FieldGroup>
+
+              <div
+                className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/30 px-3 py-2.5"
+                aria-live="polite"
+              >
+                <span className="flex min-w-0 items-center gap-2 text-xs">
+                  {conn.kind === "checking" ? (
+                    <LoaderCircleIcon
+                      className="size-3.5 shrink-0 animate-spin text-warning"
+                      aria-hidden="true"
+                    />
+                  ) : conn.kind === "ok" ? (
+                    <span
+                      className="size-2 shrink-0 rounded-full bg-success"
+                      aria-hidden="true"
+                    />
+                  ) : conn.kind === "error" ? (
+                    <span
+                      className="size-2 shrink-0 rounded-full bg-destructive"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <span
+                      className="size-2 shrink-0 rounded-full bg-muted-foreground/40"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span
+                    className={cn(
+                      "min-w-0 break-words",
+                      conn.kind === "error"
+                        ? "text-destructive"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {conn.kind === "checking"
+                      ? tr("checking")
+                      : conn.kind === "ok"
+                        ? tr("healthy")
+                        : conn.kind === "error"
+                          ? conn.message
+                          : tr("notChecked")}
+                  </span>
+                </span>
+
+                <a
+                  href={`${(apiUrl || DEFAULT_SETTINGS.apiUrl).replace(/\/$/, "")}/docs`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-primary underline-offset-2 hover:underline sm:min-h-0"
+                >
+                  {tr("openApiDocs")}
+                  <ExternalLinkIcon className="size-3" aria-hidden="true" />
+                </a>
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="grid gap-4">
+            <Card className="gap-0 py-0 shadow-none">
+              <CardHeader className="border-b border-border/60 px-4 py-4">
+                <CardTitle className="text-sm font-semibold tracking-tight">
+                  {tr("appearance")}
+                </CardTitle>
+                <CardDescription className="mt-0.5 text-xs leading-relaxed">
+                  {tr("appearanceHint")}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 px-4 py-4">
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {tr("theme")}
+                  </p>
+                  <ToggleGroup
+                    value={[theme]}
+                    onValueChange={(value) => {
+                      const next = value[0] as Theme | undefined;
+                      if (next) setTheme(next);
+                    }}
+                    spacing={1}
+                    className="w-full rounded-xl border border-border/70 bg-muted/30 p-1"
+                    aria-label={tr("theme")}
+                  >
+                    {themeOptions.map((option) => {
+                      const Icon = option.icon;
+                      return (
+                        <ToggleGroupItem
+                          key={option.value}
+                          value={option.value}
+                          aria-label={tr(option.label)}
+                          className="h-11 flex-1 gap-1.5 rounded-lg text-xs aria-pressed:bg-foreground/10 aria-pressed:text-foreground aria-pressed:shadow-sm aria-pressed:ring-1 aria-pressed:ring-border"
+                        >
+                          <Icon className="size-3.5" aria-hidden="true" />
+                          {tr(option.label)}
+                        </ToggleGroupItem>
+                      );
+                    })}
+                  </ToggleGroup>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <LanguagesIcon className="size-3.5" aria-hidden="true" />
+                    {tr("language")}
+                  </p>
+                  <ToggleGroup
+                    value={[lang]}
+                    onValueChange={(value) => {
+                      const next = value[0] as Lang | undefined;
+                      if (next) setLang(next);
+                    }}
+                    spacing={1}
+                    className="w-full rounded-xl border border-border/70 bg-muted/30 p-1"
+                    aria-label={tr("language")}
+                  >
+                    {languageOptions.map((option) => (
+                      <ToggleGroupItem
+                        key={option.value}
+                        value={option.value}
+                        className="h-11 flex-1 gap-2 rounded-lg text-xs aria-pressed:bg-foreground/10 aria-pressed:text-foreground aria-pressed:shadow-sm aria-pressed:ring-1 aria-pressed:ring-border"
+                      >
+                        <span className="font-mono text-[10px] text-primary">
+                          {option.short}
+                        </span>
+                        {option.label}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Alert className="border-primary/25 bg-primary/5">
+              <KeyRoundIcon className="text-primary" aria-hidden="true" />
+              <AlertTitle>{tr("singleUser")}</AlertTitle>
+              <AlertDescription className="text-xs leading-relaxed">
+                {tr("singleUserBody")}
+              </AlertDescription>
+            </Alert>
+          </div>
+
+          <Card className="gap-0 py-0 shadow-none lg:col-span-2">
+            <CardHeader className="border-b border-border/60 px-4 py-4 sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-sm font-semibold tracking-tight">
+                    {tr("retrievalPipeline")}
+                  </CardTitle>
+                  <CardDescription className="mt-0.5 text-xs">
+                    {tr("pipelineDesc")}
+                  </CardDescription>
+                </div>
+                <Badge
+                  variant="outline"
+                  className="h-6 gap-1.5 rounded-md border-primary/25 bg-primary/8 px-2 font-mono text-[10px] uppercase tracking-[0.12em] text-primary"
+                >
+                  <BookOpenIcon className="size-3" aria-hidden="true" />
+                  RAG
+                </Badge>
+              </div>
+            </CardHeader>
+
+            <CardContent className="px-4 py-4 sm:px-5 sm:py-5">
+              <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5 xl:gap-3">
+                {pipeline.map((step, index) => {
+                  const Icon = step.icon;
+                  return (
+                    <li
+                      key={step.title}
+                      className="relative rounded-xl border border-border/70 bg-card/60 p-3.5"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="grid size-7 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary"
+                          aria-hidden="true"
+                        >
+                          <Icon className="size-3.5" />
+                        </span>
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {String(index + 1).padStart(2, "0")}
+                        </span>
+                      </div>
+                      <p className="mt-2.5 text-[13px] font-medium leading-tight">
+                        {tr(step.title)}
+                      </p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                        {tr(step.desc)}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ol>
+            </CardContent>
+          </Card>
+        </div>
       </main>
     </div>
   );

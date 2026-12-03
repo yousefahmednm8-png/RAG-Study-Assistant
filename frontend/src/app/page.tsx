@@ -1,140 +1,537 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useChatStream } from "@/hooks/use-chat-stream";
-import { deleteConversation, listConversations as listServerConversations } from "@/lib/api";
-import { usePrefs } from "@/components/preferences-provider";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  AlertTriangleIcon,
+  ArrowUpRightIcon,
+  BookOpenIcon,
+  CheckIcon,
+  CopyIcon,
+  FileTextIcon,
+  HelpCircleIcon,
+  ListChecksIcon,
+  MessageSquareIcon,
+  PanelLeftIcon,
+  PlusIcon,
+  QuoteIcon,
+  ScaleIcon,
+  Settings2Icon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  Trash2Icon,
+  type LucideIcon,
+} from "lucide-react";
+import type { Components } from "streamdown";
+
+import {
+  Conversation,
+  ConversationContent,
+  ConversationScrollButton,
+} from "@/components/ai-elements/conversation";
+import {
+  Message,
+  MessageAction,
+  MessageContent,
+  MessageResponse,
+  MessageToolbar,
+} from "@/components/ai-elements/message";
+import {
+  PromptInput,
+  PromptInputFooter,
+  PromptInputProvider,
+  PromptInputSubmit,
+  PromptInputTextarea,
+  usePromptInputController,
+} from "@/components/ai-elements/prompt-input";
 import { PreferencesControls } from "@/components/preferences-controls";
-import { t } from "@/lib/i18n";
+import { usePrefs } from "@/components/preferences-provider";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
+import { Progress } from "@/components/ui/progress";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useChatStream } from "@/hooks/use-chat-stream";
+import {
+  deleteConversation as deleteServerConversation,
+  listConversations as listServerConversations,
+} from "@/lib/api";
+import { t, type Lang } from "@/lib/i18n";
 import {
   listConversations as listLocalConversations,
   removeConversation,
 } from "@/lib/storage";
-import type { ConversationSummary, SourceOut } from "@/lib/types";
+import type { ChatMessage, ConversationSummary, SourceOut } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
+/* -------------------------------------------------------------------------- */
+/* Evidence context — citation chips and the rail share one focus handler      */
+/* -------------------------------------------------------------------------- */
 
-function Icon({ path, className }: { path: string; className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d={path} />
-    </svg>
+interface EvidenceApi {
+  byId: Map<string, SourceOut>;
+  focus: (id: string) => void;
+  lang: Lang;
+}
+
+const EvidenceContext = createContext<EvidenceApi | null>(null);
+
+/** Turn `[S1]` into a markdown link so Streamdown routes it to CitationChip. */
+function linkCitations(content: string): string {
+  // Models cite one or several sources, e.g. "[S1]" or "[S1, S3]". Link each id
+  // separately so every chip resolves to its evidence card.
+  return content.replace(
+    /\[(S\d+(?:\s*,\s*S\d+)*)\](?!\()/g,
+    (_match, group: string) =>
+      group
+        .split(",")
+        .map((id) => id.trim())
+        .map((id) => `[${id}](#source-${id})`)
+        .join(", "),
   );
 }
 
-const icons = {
-  plus: "M12 5v14M5 12h14",
-  send: "M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z",
-  stop: "M6 6h12v12H6z",
-  book: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z",
-  settings: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6",
-  trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6",
-  close: "M18 6 6 18M6 6l12 12",
-  sparkle: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z",
-  down: "M12 5v14M19 12l-7 7-7-7",
-  doc: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8",
-};
-
-function MessageBody({
-  content,
-  sources,
-  onCite,
+/** Render a citation as a verdigris chip with a hover preview of the passage. */
+function CitationChip({
+  href,
+  children,
+  node: _node,
 }: {
-  content: string;
-  sources: SourceOut[];
-  onCite: (id: string, sources: SourceOut[]) => void;
+  href?: string;
+  children?: React.ReactNode;
+  node?: unknown;
 }) {
-  const parts = content.split(/(\[S\d+\])/g);
-  return (
-    <p className="whitespace-pre-wrap text-[15px] leading-relaxed">
-      {parts.map((part, index) => {
-        const match = /^\[S(\d+)\]$/.exec(part);
-        const source = match ? sources.find((item) => item.source_id === part.slice(1, -1)) : null;
-        if (!match || !source) return <span key={index}>{part}</span>;
-        return (
-          <button
-            key={index}
-            type="button"
-            onClick={() => onCite(source.source_id, sources)}
-            className="mx-0.5 inline-flex items-baseline rounded-full bg-indigo-50 px-1.5 py-0.5 align-baseline text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
-            aria-label={`Open source ${source.source_id}: ${source.filename}`}
-          >
-            {source.source_id}
-          </button>
-        );
-      })}
-    </p>
-  );
-}
+  const evidence = useContext(EvidenceContext);
 
-function SourcePanel({
-  sources,
-  activeSource,
-  onSelect,
-}: {
-  sources: SourceOut[];
-  activeSource: string | null;
-  onSelect: (id: string) => void;
-}) {
-  const { lang } = usePrefs();
-  const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
-  if (sources.length === 0) {
+  if (!href?.startsWith("#source-")) {
     return (
-      <div className="rounded-2xl border border-dashed border-zinc-300 p-5 text-center dark:border-zinc-700">
-        <Icon path={icons.sparkle} className="mx-auto h-6 w-6 text-zinc-400" />
-        <p className="mt-2 text-sm font-medium text-zinc-600 dark:text-zinc-300">
-          {tr("noSources")}
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-          {tr("noSourcesHint")}
-        </p>
-      </div>
+      <a
+        href={href}
+        rel="noreferrer"
+        target="_blank"
+        className="font-sans text-[0.85em] font-medium text-primary underline decoration-primary/40 underline-offset-2"
+      >
+        {children}
+      </a>
     );
   }
 
+  const id = decodeURIComponent(href.slice("#source-".length));
+  const source = evidence?.byId.get(id);
+  const lang = evidence?.lang ?? "en";
+
   return (
-    <ul className="space-y-3">
+    <HoverCard>
+      <HoverCardTrigger
+        render={
+          <a
+            href={href}
+            onClick={(event) => {
+              event.preventDefault();
+              evidence?.focus(id);
+            }}
+            className="mx-0.5 inline-flex translate-y-[-1px] items-center rounded-md border border-primary/30 bg-primary/8 px-1.5 align-baseline font-sans text-[0.72em] font-semibold leading-[1.6] text-primary no-underline transition-colors hover:border-primary/50 hover:bg-primary/15 focus-visible:ring-2 focus-visible:ring-ring/50"
+            aria-label={
+              source
+                ? `${t(lang, "openSource")}: ${source.filename}`
+                : t(lang, "openSource")
+            }
+          />
+        }
+      >
+        {children}
+      </HoverCardTrigger>
+      {source ? (
+        <HoverCardContent className="w-80">
+          <div className="flex items-center justify-between gap-2">
+            <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
+              {source.source_id}
+            </span>
+            <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+              {source.page
+                ? `${t(lang, "page")} ${source.page}`
+                : `${t(lang, "chunk")} ${source.chunk_index + 1}`}
+            </span>
+          </div>
+          <p className="mt-2 truncate font-sans text-xs font-medium">
+            {source.filename}
+          </p>
+          <p className="mt-1.5 line-clamp-4 font-sans text-xs leading-relaxed text-muted-foreground">
+            {source.snippet}
+          </p>
+          <p className="mt-2 font-sans text-[10px] font-medium text-primary">
+            {t(lang, "openSource")} →
+          </p>
+        </HoverCardContent>
+      ) : null}
+    </HoverCard>
+  );
+}
+
+const markdownComponents = { a: CitationChip } as Components;
+
+/* -------------------------------------------------------------------------- */
+/* Small pieces                                                               */
+/* -------------------------------------------------------------------------- */
+
+function groupHistory(items: ConversationSummary[], startOfToday: number) {
+  const weekAgo = startOfToday - 6 * 24 * 60 * 60 * 1000;
+  const groups: {
+    key: "today" | "previous7" | "earlier";
+    items: ConversationSummary[];
+  }[] = [
+    { key: "today", items: [] },
+    { key: "previous7", items: [] },
+    { key: "earlier", items: [] },
+  ];
+
+  for (const item of items) {
+    const time = new Date(item.updatedAt).getTime();
+    if (!Number.isFinite(time) || time >= startOfToday) {
+      groups[0].items.push(item);
+    } else if (time >= weekAgo) {
+      groups[1].items.push(item);
+    } else {
+      groups[2].items.push(item);
+    }
+  }
+
+  return groups.filter((group) => group.items.length > 0);
+}
+
+function StudyMark({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "relative grid size-9 shrink-0 place-items-center rounded-xl border border-primary/25 bg-primary/10 text-primary",
+        className,
+      )}
+      aria-hidden="true"
+    >
+      <BookOpenIcon className="size-[18px]" strokeWidth={1.75} />
+      <span className="absolute -end-0.5 -top-0.5 size-2 rounded-full bg-primary" />
+    </span>
+  );
+}
+
+function SidebarSkeleton() {
+  return (
+    <div className="space-y-2 px-2" aria-hidden="true">
+      {[0, 1, 2, 3].map((row) => (
+        <Skeleton key={row} className="h-10 w-full rounded-lg" />
+      ))}
+    </div>
+  );
+}
+
+function SuggestionButton({
+  label,
+  icon: Icon,
+}: {
+  label: string;
+  icon: LucideIcon;
+}) {
+  const controller = usePromptInputController();
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={() => {
+        controller.textInput.setInput(label);
+        requestAnimationFrame(() => {
+          document
+            .querySelector<HTMLTextAreaElement>('textarea[name="message"]')
+            ?.focus();
+        });
+      }}
+      className="h-auto min-h-11 justify-start gap-2.5 whitespace-normal rounded-xl border-border/70 bg-card/70 px-3 py-2.5 text-start text-[13px] font-normal text-muted-foreground transition-colors hover:border-primary/30 hover:bg-card hover:text-foreground"
+    >
+      <Icon className="size-4 shrink-0 text-primary/80" aria-hidden="true" />
+      <span>{label}</span>
+    </Button>
+  );
+}
+
+function Composer({
+  onSend,
+  isStreaming,
+  onStop,
+}: {
+  onSend: (text: string) => void;
+  isStreaming: boolean;
+  onStop: () => void;
+}) {
+  const { lang } = usePrefs();
+
+  return (
+    <PromptInput
+      onSubmit={({ text }) => {
+        const value = text.trim();
+        if (!value || isStreaming) return;
+        onSend(value);
+      }}
+      className={cn(
+        "[&_[data-slot=input-group]]:rounded-[1.65rem]",
+        "[&_[data-slot=input-group]]:border-border/80",
+        "[&_[data-slot=input-group]]:bg-card",
+        "[&_[data-slot=input-group]]:shadow-[0_28px_70px_-46px_oklch(0.21_0.015_160/0.55)]",
+        "dark:[&_[data-slot=input-group]]:shadow-[0_28px_70px_-40px_oklch(0_0_0/0.8)]",
+      )}
+    >
+      <PromptInputTextarea
+        aria-label={t(lang, "askAria")}
+        placeholder={t(lang, "askPlaceholder")}
+        className="min-h-[3.5rem] px-4 pt-4 text-[0.975rem] leading-relaxed"
+      />
+      <PromptInputFooter className="justify-end px-2.5 pb-2.5 pt-1">
+        <PromptInputSubmit
+          status={isStreaming ? "streaming" : undefined}
+          onStop={onStop}
+          aria-label={isStreaming ? t(lang, "stop") : t(lang, "send")}
+          className="size-11 rounded-full shadow-sm"
+        />
+      </PromptInputFooter>
+    </PromptInput>
+  );
+}
+
+function CopyAction({ text }: { text: string }) {
+  const { lang } = usePrefs();
+  const [copied, setCopied] = useState(false);
+
+  const copy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      /* clipboard may be blocked outside a secure context */
+    }
+  }, [text]);
+
+  return (
+    <MessageAction
+      tooltip={copied ? t(lang, "copied") : t(lang, "copy")}
+      label={copied ? t(lang, "copied") : t(lang, "copy")}
+      onClick={() => void copy()}
+      className="size-11 text-muted-foreground hover:text-foreground sm:size-8"
+    >
+      {copied ? (
+        <CheckIcon className="text-primary" aria-hidden="true" />
+      ) : (
+        <CopyIcon aria-hidden="true" />
+      )}
+    </MessageAction>
+  );
+}
+
+function AssistantMessage({ message }: { message: ChatMessage }) {
+  const { lang } = usePrefs();
+  const evidence = useContext(EvidenceContext);
+  const markdown = useMemo(
+    () => linkCitations(message.content),
+    [message.content],
+  );
+  const streaming = Boolean(message.streaming);
+
+  return (
+    <Message from="assistant" className="message-in max-w-none">
+      <div className="mb-2.5 flex items-center gap-2">
+        <span
+          className="grid size-6 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary"
+          aria-hidden="true"
+        >
+          <SparklesIcon className="size-3.5" />
+        </span>
+        <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          {t(lang, "assistant")}
+        </span>
+        {streaming ? (
+          <span className="text-[11px] text-muted-foreground/80">
+            · {message.content ? t(lang, "composing") : t(lang, "thinking")}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="border-s-2 border-primary/20 ps-4 sm:ps-5">
+        <MessageResponse
+          className="prose-reading"
+          components={markdownComponents}
+          caret="block"
+          isAnimating={streaming}
+          linkSafety={{ enabled: false }}
+        >
+          {markdown}
+        </MessageResponse>
+      </div>
+
+      {message.sources.length > 0 || message.content ? (
+        <MessageToolbar className="mt-3 border-t border-border/50 pt-2">
+          <div className="flex min-w-0 items-center gap-1">
+            {message.sources.length > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => evidence?.focus(message.sources[0].source_id)}
+                className="h-11 gap-1.5 px-2 text-[11px] font-medium text-muted-foreground hover:text-foreground sm:h-8"
+              >
+                <QuoteIcon
+                  className="size-3.5 text-primary"
+                  aria-hidden="true"
+                />
+                {t(lang, "sourcesUsed").replace(
+                  "{n}",
+                  String(message.sources.length),
+                )}
+              </Button>
+            ) : null}
+          </div>
+          <CopyAction text={message.content} />
+        </MessageToolbar>
+      ) : null}
+    </Message>
+  );
+}
+
+function UserMessage({ message }: { message: ChatMessage }) {
+  return (
+    <Message
+      from="user"
+      className="message-in max-w-[88%] sm:max-w-[75%]"
+    >
+      <MessageContent className="rounded-2xl rounded-ee-md border border-border/60 bg-secondary px-4 py-2.5 text-[0.95rem] leading-relaxed text-secondary-foreground shadow-[0_1px_0_oklch(0_0_0/0.03)]">
+        <p className="whitespace-pre-wrap break-words">{message.content}</p>
+      </MessageContent>
+    </Message>
+  );
+}
+
+function SourceList({
+  sources,
+  activeId,
+  onSelect,
+}: {
+  sources: SourceOut[];
+  activeId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const { lang } = usePrefs();
+
+  if (sources.length === 0) {
+    return (
+      <Empty className="border-0 px-4 py-12">
+        <EmptyHeader>
+          <EmptyMedia className="size-11 rounded-xl border border-primary/20 bg-primary/8 text-primary">
+            <QuoteIcon className="size-5" aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyTitle className="text-sm font-medium">
+            {t(lang, "noEvidence")}
+          </EmptyTitle>
+          <EmptyDescription className="text-xs leading-relaxed">
+            {t(lang, "noEvidenceHint")}
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+
+  const topScore = Math.max(...sources.map((source) => source.score), 0);
+
+  return (
+    <ul className="space-y-2">
       {sources.map((source) => {
-        const active = activeSource === source.source_id;
-        const relevance = Math.max(0, Math.min(100, Math.round(source.score * 100)));
+        const active = source.source_id === activeId;
+        // Cross-encoder scores are raw logits, not probabilities. Rank each hit
+        // relative to the best one so the bar stays meaningful.
+        const relative =
+          topScore > 0
+            ? Math.max(4, Math.round((source.score / topScore) * 100))
+            : 0;
+
         return (
-          <li key={source.source_id} id={`source-${source.source_id}`}>
+          <li key={`${source.document_id}-${source.chunk_index}`}>
             <button
+              id={`source-${source.source_id}`}
               type="button"
               onClick={() => onSelect(source.source_id)}
-              className={`w-full rounded-2xl border p-3 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 ${
+              className={cn(
+                "group/source w-full rounded-xl border bg-card p-3.5 text-start transition-colors",
                 active
-                  ? "border-indigo-400 bg-indigo-50/70 ring-1 ring-indigo-400/40 dark:border-indigo-500/60 dark:bg-indigo-500/10"
-                  : "border-zinc-200 bg-white hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
-              }`}
+                  ? "source-flash border-primary/45 bg-accent/40"
+                  : "border-border/70 hover:border-primary/30 hover:bg-accent/20",
+              )}
             >
-              <div className="flex items-start justify-between gap-2">
-                <span className="truncate text-sm font-semibold text-zinc-800 dark:text-zinc-100">
-                  {source.filename}
-                </span>
-                <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
                   {source.source_id}
                 </span>
-              </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
-                {source.page != null && <span>Page {source.page}</span>}
-                <span>Chunk {source.chunk_index + 1}</span>
-                <span className="ml-auto font-medium text-zinc-600 dark:text-zinc-300">
-                  {relevance}% relevance
+                <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                  {source.page
+                    ? `${t(lang, "page")} ${source.page}`
+                    : `${t(lang, "chunk")} ${source.chunk_index + 1}`}
                 </span>
               </div>
-              <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+              <p className="mt-2 truncate text-xs font-medium text-foreground">
+                {source.filename}
+              </p>
+              <p className="mt-1.5 line-clamp-4 text-xs leading-relaxed text-muted-foreground">
                 {source.snippet}
               </p>
+              <div className="mt-2.5 space-y-1.5">
+                <Progress
+                  value={relative}
+                  aria-label={`${t(lang, "relevance")} ${relative}%`}
+                  className="gap-0 [&_[data-slot=progress-track]]:h-[3px]"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] tabular-nums text-muted-foreground">
+                    {t(lang, "relevance")} {relative}%
+                  </span>
+                  <ArrowUpRightIcon
+                    className="size-3 text-primary opacity-0 transition-opacity group-hover/source:opacity-100 group-focus-visible/source:opacity-100"
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
             </button>
           </li>
         );
@@ -143,493 +540,575 @@ function SourcePanel({
   );
 }
 
-export default function ChatPage() {
-  const chat = useChatStream();
+function ChatError({
+  error,
+  onRetry,
+}: {
+  error: string;
+  onRetry: () => void;
+}) {
   const { lang } = usePrefs();
-  const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
-  const [input, setInput] = useState("");
-  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
-  const [listError, setListError] = useState<string | null>(null);
+
+  return (
+    <Alert variant="destructive" className="mb-3">
+      <AlertTriangleIcon aria-hidden="true" />
+      <AlertTitle>{t(lang, "failed")}</AlertTitle>
+      <AlertDescription>
+        <p className="break-words">{error}</p>
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          onClick={onRetry}
+          className="h-auto px-0 text-destructive underline underline-offset-2"
+        >
+          {t(lang, "tryAgain")}
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
+
+export default function ChatPage() {
+  const { lang } = usePrefs();
+  const {
+    messages,
+    isStreaming,
+    error,
+    sources,
+    conversationId,
+    send,
+    stop,
+    loadConversation,
+    clear,
+  } = useChatStream();
+
+  const [history, setHistory] = useState<ConversationSummary[]>([]);
+  const [historyReady, setHistoryReady] = useState(false);
+  const [startOfToday, setStartOfToday] = useState<number | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [activeSource, setActiveSource] = useState<string | null>(null);
-  const [sourceView, setSourceView] = useState<SourceOut[] | null>(null);
-  const [showSources, setShowSources] = useState(false);
-  const [autoScroll, setAutoScroll] = useState(true);
+  const [loadingConversation, setLoadingConversation] = useState(false);
 
-  // A citation click pins that answer's sources; otherwise show the latest answer's.
-  const visibleSources = sourceView ?? chat.sources;
+  const tr = useCallback(
+    (key: Parameters<typeof t>[1]) => t(lang, key),
+    [lang],
+  );
 
-  const endRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const sourcesById = useMemo(
+    () => new Map(sources.map((source) => [source.source_id, source])),
+    [sources],
+  );
 
-  const refreshConversations = useCallback(async () => {
-    try {
-      const rows = await listServerConversations();
-      setConversations(
-        rows.map((row) => ({
-          id: row.id,
-          title: row.title ?? "Untitled conversation",
-          updatedAt: row.created_at,
-        })),
-      );
-    } catch {
-      setConversations(listLocalConversations());
+  const focusSource = useCallback((id: string) => {
+    setActiveSource(id);
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(min-width: 1280px)").matches
+    ) {
+      requestAnimationFrame(() => {
+        document
+          .getElementById(`source-${id}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    } else {
+      setEvidenceOpen(true);
     }
   }, []);
 
+  const evidenceApi = useMemo<EvidenceApi>(
+    () => ({ byId: sourcesById, focus: focusSource, lang }),
+    [sourcesById, focusSource, lang],
+  );
+
+  // Hydrate local history, then merge server-side conversations.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refreshConversations();
-  }, [chat.conversationId, refreshConversations]);
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setHistory(listLocalConversations());
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    setStartOfToday(today.getTime());
+    setHistoryReady(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
 
+    let cancelled = false;
+    listServerConversations()
+      .then((rows) => {
+        if (cancelled) return;
+        setHistory((previous) => {
+          const merged = new Map(
+            previous.map((item) => [item.id, item] as const),
+          );
+          for (const row of rows) {
+            if (merged.has(row.id)) continue;
+            merged.set(row.id, {
+              id: row.id,
+              title: row.title ?? "Untitled",
+              updatedAt: row.created_at,
+            });
+          }
+          return [...merged.values()].sort((a, b) =>
+            b.updatedAt.localeCompare(a.updatedAt),
+          );
+        });
+      })
+      .catch(() => {
+        /* The backend may be offline; local history still works. */
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Keep the sidebar in sync when a stream finishes and stores its title.
   useEffect(() => {
-    if (autoScroll) {
-      endRef.current?.scrollIntoView({ block: "end", behavior: chat.isStreaming ? "auto" : "smooth" });
-    }
-  }, [chat.messages, chat.isStreaming, autoScroll]);
+    if (!historyReady) return;
+    /* eslint-disable-next-line react-hooks/set-state-in-effect */
+    setHistory((previous) => {
+      const merged = new Map(previous.map((item) => [item.id, item] as const));
+      for (const item of listLocalConversations()) merged.set(item.id, item);
+      return [...merged.values()].sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt),
+      );
+    });
+  }, [historyReady, conversationId, isStreaming]);
 
-  const send = () => {
-    if (!input.trim() || chat.isStreaming) return;
-    chat.send(input);
-    setInput("");
-    setSourceView(null);
-    setAutoScroll(true);
-    textareaRef.current?.focus();
-  };
+  const startNew = useCallback(() => {
+    clear();
+    setHistoryOpen(false);
+    setActiveSource(null);
+  }, [clear]);
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      send();
-    }
-  };
-
-  const handleScroll = () => {
-    const element = scrollRef.current;
-    if (!element) return;
-    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
-    setAutoScroll(distance < 120);
-  };
-
-  const openSource = (id: string, sources: SourceOut[]) => {
-    setSourceView(sources);
-    setActiveSource(id);
-    if (window.innerWidth < 1280) setShowSources(true);
-    document.getElementById(`source-${id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  };
-
-  const removeConv = async (id: string) => {
-    if (!window.confirm("Delete this conversation? This cannot be undone.")) return;
-    try {
-      await deleteConversation(id);
-      removeConversation(id);
-      if (chat.conversationId === id) {
-        chat.clear();
-        setSourceView(null);
+  const openConversation = useCallback(
+    async (id: string) => {
+      setHistoryOpen(false);
+      if (id === conversationId) return;
+      setLoadingConversation(true);
+      try {
+        await loadConversation(id);
+      } finally {
+        setLoadingConversation(false);
       }
-      setListError(null);
-      await refreshConversations();
-    } catch (cause) {
-      setListError(cause instanceof Error ? cause.message : "Could not delete conversation");
-    }
-  };
+    },
+    [conversationId, loadConversation],
+  );
 
-  const retry = () => {
-    const lastUser = [...chat.messages].reverse().find((message) => message.role === "user");
-    if (lastUser) chat.send(lastUser.content);
-  };
+  const remove = useCallback(
+    async (id: string) => {
+      try {
+        await deleteServerConversation(id);
+      } catch {
+        /* Local-only conversations have no server record to delete. */
+      }
+      removeConversation(id);
+      setHistory((previous) => previous.filter((item) => item.id !== id));
+      if (id === conversationId) clear();
+    },
+    [clear, conversationId],
+  );
 
+  const retry = useCallback(() => {
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (lastUser) void send(lastUser.content);
+  }, [messages, send]);
+
+  const groups = useMemo(
+    () => (startOfToday === null ? [] : groupHistory(history, startOfToday)),
+    [history, startOfToday],
+  );
+  const activeConversation = history.find((item) => item.id === conversationId);
   const activeTitle =
-    conversations.find((conversation) => conversation.id === chat.conversationId)?.title ??
-    tr("newSession");
+    activeConversation?.title ??
+    messages.find((message) => message.role === "user")?.content ??
+    tr("appTitle");
 
-  return (
-    <div className="flex h-dvh flex-col bg-[var(--background)] text-[var(--foreground)]">
-      <a
-        href="#chat"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
-      >
-        Skip to chat
-      </a>
-
-      {/* Mobile top bar */}
-      <header className="flex items-center justify-between border-b border-zinc-200 bg-white/80 px-4 py-3 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/80 lg:hidden">
-        <Link href="/" className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm">
-            <Icon path={icons.book} className="h-4 w-4" />
-          </span>
-          <span className="text-sm font-semibold">{tr("appTitle")}</span>
-        </Link>
-        <div className="flex items-center gap-1">
-          <Link
-            href="/documents"
-            className="rounded-lg p-2 text-zinc-600 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            aria-label="Documents"
-          >
-            <Icon path={icons.doc} className="h-5 w-5" />
-          </Link>
-          <PreferencesControls />
-          <Link
-            href="/settings"
-            className="rounded-lg p-2 text-zinc-600 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            aria-label={tr("settings")}
-          >
-            <Icon path={icons.settings} className="h-5 w-5" />
-          </Link>
-          <button
-            type="button"
-            onClick={() => setShowSources(true)}
-            className="relative rounded-lg p-2 text-zinc-600 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            aria-label="Open sources"
-          >
-            <Icon path={icons.sparkle} className="h-5 w-5" />
-            {visibleSources.length > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1 text-[10px] font-semibold text-white">
-                {visibleSources.length}
-              </span>
-            )}
-          </button>
+  const sidebar = (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center gap-3 px-4 pb-4 pt-4">
+        <StudyMark />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold tracking-tight">
+            Study Desk
+          </p>
+          <p className="truncate text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            {tr("appTitle")}
+          </p>
         </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1">
-        {/* Conversation rail */}
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-zinc-200 bg-white/70 dark:border-zinc-800 dark:bg-zinc-900/40 lg:flex">
-          <div className="flex items-center gap-2 px-4 py-4">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm">
-              <Icon path={icons.book} className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{tr("appTitle")}</p>
-              <p className="text-[11px] text-zinc-500">{tr("tagline")}</p>
-            </div>
-            <PreferencesControls />
-          </div>
-
-          <div className="px-3">
-            <button
-              type="button"
-              onClick={chat.clear}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 px-3 py-2 text-sm font-medium text-white transition hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
-            >
-              <Icon path={icons.plus} className="h-4 w-4" />
-              {tr("newChat")}
-            </button>
-          </div>
-
-          <div className="mt-4 flex-1 overflow-y-auto px-3 pb-3">
-            <p className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Recent
-            </p>
-            {conversations.length === 0 ? (
-              <p className="px-2 text-xs leading-relaxed text-zinc-500">
-                {tr("noConversations")}
-              </p>
-            ) : (
-              <ul className="space-y-1">
-                {conversations.map((conversation) => {
-                  const active = chat.conversationId === conversation.id;
-                  return (
-                    <li key={conversation.id} className="group flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => chat.loadConversation(conversation.id)}
-                        className={`min-w-0 flex-1 truncate rounded-lg px-2 py-2 text-left text-sm transition focus-visible:outline-2 focus-visible:outline-indigo-500 ${
-                          active
-                            ? "bg-indigo-50 font-medium text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-200"
-                            : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                        }`}
-                        title={conversation.title}
-                      >
-                        {conversation.title}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void removeConv(conversation.id)}
-                        className="rounded-md p-1.5 text-zinc-400 opacity-0 transition hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-red-500 group-hover:opacity-100 dark:hover:bg-red-500/10"
-                        aria-label={`Delete conversation ${conversation.title}`}
-                      >
-                        <Icon path={icons.trash} className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {listError && <p className="mt-2 px-2 text-xs text-red-600">{listError}</p>}
-          </div>
-
-          <div className="border-t border-zinc-200 p-3 dark:border-zinc-800">
-            <Link
-              href="/documents"
-              className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-zinc-600 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-              <Icon path={icons.doc} className="h-4 w-4" />
-              Documents
-            </Link>
-            <Link
-              href="/settings"
-              className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-zinc-600 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-              <Icon path={icons.settings} className="h-4 w-4" />
-              Settings
-            </Link>
-          </div>
-        </aside>
-
-        {/* Chat column */}
-        <main id="chat" className="flex min-w-0 flex-1 flex-col">
-          <header className="hidden items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800 lg:flex">
-            <div className="min-w-0">
-              <h1 className="truncate text-lg font-semibold">{activeTitle}</h1>
-              <p className="text-xs text-zinc-500">
-                Answers are grounded in your uploaded documents and cite their sources.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowSources(true)}
-              className="flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800 xl:hidden"
-            >
-              <Icon path={icons.sparkle} className="h-4 w-4" />
-              {tr("sources")}
-              {visibleSources.length > 0 && (
-                <span className="rounded-full bg-indigo-600 px-1.5 text-[10px] font-semibold text-white">
-                  {visibleSources.length}
-                </span>
-              )}
-            </button>
-          </header>
-
-          <div
-            ref={scrollRef}
-            onScroll={handleScroll}
-            className="relative flex-1 overflow-y-auto px-4 py-6 sm:px-6"
-            aria-live="polite"
-            aria-atomic="false"
-          >
-            <div className="mx-auto flex max-w-3xl flex-col gap-5">
-              {chat.messages.length === 0 && (
-                <section className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 sm:p-8">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm">
-                    <Icon path={icons.sparkle} className="h-6 w-6" />
-                  </div>
-                  <h2 className="mt-4 text-xl font-semibold tracking-tight">
-                    {tr("heroTitle")}
-                  </h2>
-                  <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-zinc-500">
-                    Upload a PDF or TXT, then ask for explanations, summaries, or practice
-                    questions. Every answer points back to the passage it came from.
-                  </p>
-                  <div className="mt-5 grid gap-2 sm:grid-cols-2">
-                    {[
-                      { key: "explain", text: tr("explain") },
-                      { key: "summarize", text: tr("summarize") },
-                      { key: "practice", text: tr("practice") },
-                      { key: "compare", text: tr("compare") },
-                    ].map((suggestion) => (
-                      <button
-                        key={suggestion.key}
-                        type="button"
-                        onClick={() => {
-                          setInput(suggestion.text);
-                          textareaRef.current?.focus();
-                        }}
-                        className="rounded-xl border border-zinc-200 px-3 py-2.5 text-left text-sm text-zinc-600 transition hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-200"
-                      >
-                        {suggestion.text}
-                      </button>
-                    ))}
-                  </div>
-                  <Link
-                    href="/documents"
-                    className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-indigo-600 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:text-indigo-400"
-                  >
-                    <Icon path={icons.plus} className="h-4 w-4" />
-                    {tr("addFirstDoc")}
-                  </Link>
-                </section>
-              )}
-
-              {chat.messages.map((message) => {
-                const isUser = message.role === "user";
-                return (
-                  <article
-                    key={message.id}
-                    className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
-                  >
-                    <div
-                      className={`max-w-[92%] rounded-2xl px-4 py-3 shadow-sm sm:max-w-[85%] ${
-                        isUser
-                          ? "rounded-br-md bg-indigo-600 text-white"
-                          : "rounded-bl-md border border-zinc-200 bg-white text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-                      }`}
-                    >
-                      {!isUser && (
-                        <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-indigo-100 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300">
-                            <Icon path={icons.sparkle} className="h-2.5 w-2.5" />
-                          </span>
-                          Assistant
-                        </div>
-                      )}
-                      <MessageBody
-                        content={message.content}
-                        sources={message.sources}
-                        onCite={openSource}
-                      />
-                      {message.streaming && (
-                        <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-full bg-indigo-500 align-middle" />
-                      )}
-                    </div>
-                    {!isUser && message.sources.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowSources(true)}
-                        className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500 xl:hidden"
-                      >
-                        <Icon path={icons.sparkle} className="h-3 w-3" />
-                        {message.sources.length} source{message.sources.length === 1 ? "" : "s"}
-                      </button>
-                    )}
-                  </article>
-                );
-              })}
-
-              {chat.error && (
-                <div
-                  role="alert"
-                  className="flex flex-wrap items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
-                >
-                  <span className="flex-1">{chat.error}</span>
-                  <button
-                    type="button"
-                    onClick={retry}
-                    className="rounded-lg border border-red-300 px-2.5 py-1 text-xs font-medium transition hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-red-500 dark:border-red-500/40 dark:hover:bg-red-500/20"
-                  >
-                    Try again
-                  </button>
-                </div>
-              )}
-              <div ref={endRef} />
-            </div>
-
-            {!autoScroll && chat.messages.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setAutoScroll(true);
-                  endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-                }}
-                className="sticky bottom-4 mx-auto flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 shadow-lg transition hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-              >
-                <Icon path={icons.down} className="h-3.5 w-3.5" />
-                {tr("jumpToLatest")}
-              </button>
-            )}
-          </div>
-
-          <div className="border-t border-zinc-200 bg-white/70 px-4 py-3 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/50 sm:px-6 sm:py-4">
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                send();
-              }}
-              className="mx-auto max-w-3xl"
-            >
-              <label htmlFor="question" className="sr-only">
-                Ask a question about your documents
-              </label>
-              <div className="flex items-end gap-2 rounded-2xl border border-zinc-300 bg-white p-2 shadow-sm transition focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900">
-                <textarea
-                  id="question"
-                  ref={textareaRef}
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Ask a question about your documents…"
-                  rows={2}
-                  className="max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed outline-none placeholder:text-zinc-400"
-                />
-                {chat.isStreaming ? (
-                  <button
-                    type="button"
-                    onClick={chat.stop}
-                    className="flex h-10 items-center gap-2 rounded-xl bg-red-600 px-3 text-sm font-medium text-white transition hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500"
-                  >
-                    <Icon path={icons.stop} className="h-3.5 w-3.5" />
-                    Stop
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={!input.trim()}
-                    className="flex h-10 items-center gap-2 rounded-xl bg-indigo-600 px-3 text-sm font-medium text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Icon path={icons.send} className="h-4 w-4" />
-                    Send
-                  </button>
-                )}
-              </div>
-              <p className="mt-2 text-center text-[11px] text-zinc-500">
-                Enter to send · Shift+Enter for a new line
-              </p>
-            </form>
-          </div>
-        </main>
-
-        {/* Desktop sources rail */}
-        <aside className="hidden w-80 shrink-0 flex-col border-l border-zinc-200 bg-white/50 dark:border-zinc-800 dark:bg-zinc-900/30 xl:flex">
-          <div className="border-b border-zinc-200 px-4 py-4 dark:border-zinc-800">
-            <h2 className="text-sm font-semibold">{tr("sources")}</h2>
-            <p className="text-[11px] text-zinc-500">
-              {tr("sourcesLatest")}
-            </p>
-          </div>
-          <div className="flex-1 overflow-y-auto p-3">
-            <SourcePanel
-              sources={visibleSources}
-              activeSource={activeSource}
-              onSelect={setActiveSource}
-            />
-          </div>
-        </aside>
       </div>
 
-      {/* Mobile sources sheet */}
-      {showSources && (
-        <div className="fixed inset-0 z-50 xl:hidden" role="dialog" aria-modal="true" aria-label="Sources">
-          <button
-            type="button"
-            className="absolute inset-0 bg-zinc-950/40 backdrop-blur-sm"
-            onClick={() => setShowSources(false)}
-            aria-label="Close sources"
-          />
-          <div className="absolute inset-y-0 right-0 flex w-full max-w-sm flex-col border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-              <div>
-                <h2 className="text-sm font-semibold">{tr("sources")}</h2>
-                <p className="text-[11px] text-zinc-500">{visibleSources.length} {tr("sourcesCount")}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSources(false)}
-                className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-zinc-800"
-                aria-label="Close sources"
-              >
-                <Icon path={icons.close} className="h-5 w-5" />
-              </button>
+      <div className="px-3">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={startNew}
+          aria-label={tr("newChatAria")}
+          className="h-11 w-full justify-start gap-2.5 rounded-xl border-border/70 bg-card/60 px-2.5 text-sm font-medium shadow-none hover:bg-card"
+        >
+          <span
+            className="grid size-6 place-items-center rounded-md bg-primary/12 text-primary"
+            aria-hidden="true"
+          >
+            <PlusIcon className="size-3.5" />
+          </span>
+          {tr("newChat")}
+        </Button>
+      </div>
+
+      <div className="mt-5 flex min-h-0 flex-1 flex-col">
+        <p className="px-4 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+          {tr("history")}
+        </p>
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {!historyReady ? (
+            <SidebarSkeleton />
+          ) : groups.length === 0 ? (
+            <div className="mx-1 rounded-xl border border-dashed border-border/80 px-3 py-5 text-center">
+              <MessageSquareIcon
+                className="mx-auto size-4 text-muted-foreground/60"
+                aria-hidden="true"
+              />
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                {tr("noConversations")}
+              </p>
             </div>
-            <div className="flex-1 overflow-y-auto p-3">
-              <SourcePanel
-                sources={visibleSources}
-                activeSource={activeSource}
-                onSelect={setActiveSource}
+          ) : (
+            groups.map((group) => (
+              <div key={group.key} className="mb-3">
+                <p className="px-2 pb-1 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground/70">
+                  {tr(group.key)}
+                </p>
+                <ul className="space-y-0.5">
+                  {group.items.map((item) => {
+                    const active = item.id === conversationId;
+                    return (
+                      <li
+                        key={item.id}
+                        className="group/conv flex items-stretch gap-0.5"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void openConversation(item.id)}
+                          title={item.title}
+                          className={cn(
+                            "flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-start text-[13px] transition-colors",
+                            active
+                              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                              : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground",
+                          )}
+                        >
+                          <MessageSquareIcon
+                            className={cn(
+                              "size-4 shrink-0",
+                              active ? "text-primary" : "opacity-55",
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{item.title}</span>
+                        </button>
+
+                        <AlertDialog>
+                          <AlertDialogTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={tr("deleteConversation")}
+                                className="size-11 shrink-0 text-muted-foreground/60 hover:text-destructive sm:size-8"
+                              />
+                            }
+                          >
+                            <Trash2Icon aria-hidden="true" />
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>
+                                {tr("deleteConversation")}
+                              </AlertDialogTitle>
+                              <AlertDialogDescription>
+                                {tr("deleteConversationBody")}
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>
+                                {tr("cancel")}
+                              </AlertDialogCancel>
+                              <AlertDialogAction
+                                variant="destructive"
+                                onClick={() => void remove(item.id)}
+                              >
+                                {tr("delete")}
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      <nav className="border-t border-sidebar-border/70 px-2 py-2.5">
+        <Link
+          href="/documents"
+          onClick={() => setHistoryOpen(false)}
+          className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-foreground"
+        >
+          <FileTextIcon className="size-4" aria-hidden="true" />
+          {tr("documents")}
+        </Link>
+        <Link
+          href="/settings"
+          onClick={() => setHistoryOpen(false)}
+          className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-foreground"
+        >
+          <Settings2Icon className="size-4" aria-hidden="true" />
+          {tr("settings")}
+        </Link>
+        <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-sidebar-border/70 px-1 pt-2">
+          <span className="ps-1.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+            {tr("local")}
+          </span>
+          <PreferencesControls />
+        </div>
+      </nav>
+    </div>
+  );
+
+  return (
+    <EvidenceContext.Provider value={evidenceApi}>
+      <PromptInputProvider>
+        <div className="reading-desk flex h-dvh overflow-hidden bg-background">
+          {/* Desktop sidebar */}
+          <aside className="hidden w-[17.5rem] shrink-0 flex-col border-e border-border/70 bg-sidebar/70 lg:flex">
+            {sidebar}
+          </aside>
+
+          {/* Mobile history */}
+          <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
+            <SheetContent side="left" className="w-[88%] gap-0 p-0 sm:max-w-sm">
+              <SheetHeader className="sr-only">
+                <SheetTitle>{tr("history")}</SheetTitle>
+                <SheetDescription>{tr("menu")}</SheetDescription>
+              </SheetHeader>
+              {sidebar}
+            </SheetContent>
+          </Sheet>
+
+          {/* Main column */}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border/70 bg-background/80 px-2 backdrop-blur sm:px-4">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                onClick={() => setHistoryOpen(true)}
+                aria-label={tr("menu")}
+                className="size-11 text-muted-foreground hover:text-foreground lg:hidden"
+              >
+                <PanelLeftIcon aria-hidden="true" />
+              </Button>
+
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-semibold tracking-tight">
+                  {activeTitle}
+                </p>
+                <p className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+                  {isStreaming ? (
+                    <>
+                      <span
+                        className="size-1.5 rounded-full bg-primary"
+                        aria-hidden="true"
+                      />
+                      {tr("composing")}
+                    </>
+                  ) : (
+                    tr("groundedDesc")
+                  )}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEvidenceOpen(true)}
+                  aria-label={tr("evidence")}
+                  className="h-11 gap-2 rounded-lg border-border/70 bg-card/60 px-2.5 text-[12px] font-medium text-muted-foreground shadow-none hover:text-foreground sm:h-10 xl:hidden"
+                >
+                  <QuoteIcon
+                    className="size-3.5 text-primary"
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">{tr("evidence")}</span>
+                  {sources.length > 0 ? (
+                    <Badge
+                      variant="secondary"
+                      className="h-5 min-w-5 justify-center rounded-md px-1 font-mono text-[10px] tabular-nums"
+                    >
+                      {sources.length}
+                    </Badge>
+                  ) : null}
+                </Button>
+                <div className="hidden sm:block lg:hidden">
+                  <PreferencesControls />
+                </div>
+              </div>
+            </header>
+
+            {messages.length === 0 ? (
+              <div className="reading-desk flex min-h-0 flex-1 justify-center overflow-y-auto px-4 py-10 sm:items-center">
+                {loadingConversation ? (
+                  <div className="w-full max-w-2xl space-y-3" aria-busy="true">
+                    <Skeleton className="mx-auto h-10 w-3/4 rounded-lg" />
+                    <Skeleton className="mx-auto h-5 w-1/2 rounded-md" />
+                    <Skeleton className="h-28 w-full rounded-2xl" />
+                  </div>
+                ) : (
+                  <div className="w-full max-w-2xl">
+                    <div className="mb-8 text-center">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/8 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
+                        <ShieldCheckIcon
+                          className="size-3"
+                          aria-hidden="true"
+                        />
+                        {tr("grounded")}
+                      </span>
+                      <h1 className="mt-5 font-serif text-[2.45rem] leading-[1.04] tracking-tight text-balance sm:text-6xl">
+                        {tr("heroTitle")}
+                      </h1>
+                      <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+                        {tr("heroBody")}
+                      </p>
+                    </div>
+
+                    {error ? <ChatError error={error} onRetry={retry} /> : null}
+
+                    <Composer
+                      onSend={(text) => void send(text)}
+                      isStreaming={isStreaming}
+                      onStop={stop}
+                    />
+
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      <SuggestionButton
+                        label={tr("explain")}
+                        icon={SparklesIcon}
+                      />
+                      <SuggestionButton
+                        label={tr("summarize")}
+                        icon={ListChecksIcon}
+                      />
+                      <SuggestionButton
+                        label={tr("practice")}
+                        icon={HelpCircleIcon}
+                      />
+                      <SuggestionButton
+                        label={tr("compare")}
+                        icon={ScaleIcon}
+                      />
+                    </div>
+
+                    <p className="mt-5 hidden text-center text-[11px] text-muted-foreground sm:block">
+                      {tr("sendHint")}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <Conversation className="min-h-0 flex-1">
+                  <ConversationContent className="mx-auto w-full max-w-3xl gap-9 px-4 pb-10 pt-8 sm:px-6">
+                    {messages.map((message) =>
+                      message.role === "user" ? (
+                        <UserMessage key={message.id} message={message} />
+                      ) : (
+                        <AssistantMessage key={message.id} message={message} />
+                      ),
+                    )}
+                  </ConversationContent>
+                  <ConversationScrollButton />
+                </Conversation>
+
+                <div className="shrink-0 border-t border-border/60 bg-background/85 px-3 pb-3 pt-3 backdrop-blur sm:px-6">
+                  <div className="mx-auto w-full max-w-3xl">
+                    {error ? <ChatError error={error} onRetry={retry} /> : null}
+                    <Composer
+                      onSend={(text) => void send(text)}
+                      isStreaming={isStreaming}
+                      onStop={stop}
+                    />
+                    <p className="mt-2 hidden text-center text-[11px] text-muted-foreground sm:block">
+                      {tr("sendHint")}
+                    </p>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Desktop evidence rail */}
+          <aside className="hidden w-[21rem] shrink-0 flex-col border-s border-border/70 bg-sidebar/40 xl:flex">
+            <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-5">
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold tracking-tight">
+                  {tr("evidence")}
+                </p>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {tr("evidenceHint")}
+                </p>
+              </div>
+              <Badge
+                variant="outline"
+                className="h-6 min-w-6 justify-center rounded-md border-border/70 px-1.5 font-mono text-[10px] tabular-nums text-muted-foreground"
+              >
+                {sources.length}
+              </Badge>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+              <SourceList
+                sources={sources}
+                activeId={activeSource}
+                onSelect={focusSource}
               />
             </div>
-          </div>
+          </aside>
+
+          {/* Mobile / tablet evidence */}
+          <Sheet open={evidenceOpen} onOpenChange={setEvidenceOpen}>
+            <SheetContent
+              side="right"
+              className="w-full gap-0 p-0 sm:max-w-md"
+            >
+              <SheetHeader className="border-b px-5 py-4">
+                <SheetTitle className="text-sm font-semibold tracking-tight">
+                  {tr("evidence")}
+                </SheetTitle>
+                <SheetDescription className="text-xs">
+                  {tr("evidenceHint")}
+                </SheetDescription>
+              </SheetHeader>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                <SourceList
+                  sources={sources}
+                  activeId={activeSource}
+                  onSelect={setActiveSource}
+                />
+              </div>
+            </SheetContent>
+          </Sheet>
         </div>
-      )}
-    </div>
+      </PromptInputProvider>
+    </EvidenceContext.Provider>
   );
 }

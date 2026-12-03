@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Newsreader } from "next/font/google";
 import "./globals.css";
 import { PreferencesProvider } from "@/components/preferences-provider";
 
@@ -13,33 +13,44 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const newsreader = Newsreader({
+  variable: "--font-newsreader",
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  style: ["normal", "italic"],
+});
+
 const antiFlash = `
 (function(){try{
   var t=localStorage.getItem('rag-theme');
   var d=t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
-  if(d)document.documentElement.classList.add('dark');
+  var r=document.documentElement;
+  r.classList.toggle('dark',d);
+  r.classList.toggle('light',!d);
+  r.style.colorScheme=d?'dark':'light';
   var l=localStorage.getItem('rag-lang');
-  if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}
-  else{document.documentElement.lang='en';document.documentElement.dir='ltr';}
+  if(l==='ar'){r.lang='ar';r.dir='rtl';}
+  else{r.lang='en';r.dir='ltr';}
+  r.classList.add('js');
 }catch(e){}})();
 `;
 
 export const metadata: Metadata = {
-  title: "RAG Study Assistant",
-  description: "Ask questions about your study documents with cited sources.",
+  title: "Study Desk — RAG Study Assistant",
+  description: "Ask questions about your study documents and read answers grounded in cited sources.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${newsreader.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: antiFlash }} />
       </head>
-      <body className="min-h-full flex flex-col">
+      <body className="flex min-h-dvh flex-col">
         <PreferencesProvider>{children}</PreferencesProvider>
       </body>
     </html>

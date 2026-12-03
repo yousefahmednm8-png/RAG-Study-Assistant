@@ -41,8 +41,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${apiUrl()}${path}`, init);
-  } catch (cause) {
-    throw new ApiError(0, cause instanceof Error ? cause.message : "Network error");
+  } catch {
+    throw new ApiError(
+      0,
+      `Can't reach the backend at ${apiUrl()} — is the API running?`,
+    );
   }
   if (!response.ok) {
     throw new ApiError(response.status, await errorText(response));

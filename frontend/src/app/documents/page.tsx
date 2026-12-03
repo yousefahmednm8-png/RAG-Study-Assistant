@@ -2,73 +2,162 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { deleteDocument, listDocuments, uploadDocument } from "@/lib/api";
-import type { DocumentOut, DocumentStatus } from "@/lib/types";
-import { usePrefs } from "@/components/preferences-provider";
+import {
+  AlertTriangleIcon,
+  ArrowLeftIcon,
+  CheckIcon,
+  ClockIcon,
+  FileTextIcon,
+  LoaderCircleIcon,
+  Settings2Icon,
+  ShieldCheckIcon,
+  Trash2Icon,
+  UploadIcon,
+} from "lucide-react";
+
 import { PreferencesControls } from "@/components/preferences-controls";
+import { usePrefs } from "@/components/preferences-provider";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { deleteDocument, listDocuments, uploadDocument } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import type { DocumentOut, DocumentStatus } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const MAX_MB = 100;
 const ACCEPTED = [".pdf", ".txt"];
-
-function Icon({ path, className }: { path: string; className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d={path} />
-    </svg>
-  );
-}
-
-const icons = {
-  back: "M19 12H5M12 19l-7-7 7-7",
-  upload: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12",
-  doc: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8",
-  trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6",
-  check: "M20 6 9 17l-5-5",
-  alert: "M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
-  clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2",
-};
-
-function statusMeta(status: DocumentStatus) {
-  switch (status) {
-    case "ready":
-      return {
-        label: "Ready",
-        className: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
-        icon: icons.check,
-      };
-    case "processing":
-      return {
-        label: "Processing",
-        className: "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
-        icon: icons.clock,
-      };
-    default:
-      return {
-        label: "Failed",
-        className: "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300",
-        icon: icons.alert,
-      };
-  }
-}
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function StatusBadge({ status }: { status: DocumentStatus }) {
+  const { lang } = usePrefs();
+
+  const meta =
+    status === "ready"
+      ? {
+          label: t(lang, "ready"),
+          icon: CheckIcon,
+          className: "border-success/30 bg-success/10 text-success",
+          spin: false,
+        }
+      : status === "processing"
+        ? {
+            label: t(lang, "processing"),
+            icon: LoaderCircleIcon,
+            className: "border-warning/30 bg-warning/10 text-warning",
+            spin: true,
+          }
+        : {
+            label: t(lang, "failed"),
+            icon: AlertTriangleIcon,
+            className: "border-destructive/30 bg-destructive/10 text-destructive",
+            spin: false,
+          };
+
+  const Icon = meta.icon;
+
+  return (
+    <Badge
+      variant="outline"
+      className={cn(
+        "h-6 gap-1 px-2 text-[11px] font-medium",
+        meta.className,
+      )}
+    >
+      <Icon
+        className={cn("size-3", meta.spin && "animate-spin")}
+        aria-hidden="true"
+      />
+      {meta.label}
+    </Badge>
+  );
+}
+
+function DeleteDocument({
+  doc,
+  onDelete,
+}: {
+  doc: DocumentOut;
+  onDelete: (doc: DocumentOut) => void;
+}) {
+  const { lang } = usePrefs();
+
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`${t(lang, "delete")}: ${doc.filename}`}
+            className="size-11 text-muted-foreground/70 hover:text-destructive sm:size-8"
+          />
+        }
+      >
+        <Trash2Icon aria-hidden="true" />
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t(lang, "deleteDocTitle")}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t(lang, "deleteDocBody")}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <p className="truncate rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs font-medium" dir="auto">
+          {doc.filename}
+        </p>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t(lang, "cancel")}</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            onClick={() => onDelete(doc)}
+          >
+            {t(lang, "delete")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export default function DocumentsPage() {
   const { lang } = usePrefs();
-  const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
+  const tr = useCallback(
+    (key: Parameters<typeof t>[1]) => t(lang, key),
+    [lang],
+  );
+
   const [docs, setDocs] = useState<DocumentOut[]>([]);
   const [uploading, setUploading] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -81,7 +170,9 @@ export default function DocumentsPage() {
       setDocs(await listDocuments());
       setError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load documents");
+      setError(
+        cause instanceof Error ? cause.message : "Could not load documents",
+      );
     } finally {
       setLoading(false);
     }
@@ -92,6 +183,7 @@ export default function DocumentsPage() {
     void refresh();
   }, [refresh]);
 
+  // Poll while anything is still being indexed.
   useEffect(() => {
     if (!docs.some((doc) => doc.status === "processing")) return;
     const timer = setInterval(() => {
@@ -100,89 +192,140 @@ export default function DocumentsPage() {
     return () => clearInterval(timer);
   }, [docs, refresh]);
 
-  const handleUpload = async (file: File) => {
-    const name = file.name.toLowerCase();
-    if (!ACCEPTED.some((extension) => name.endsWith(extension))) {
-      setError("Only PDF and TXT files are supported.");
-      return;
-    }
-    if (file.size > MAX_MB * 1024 * 1024) {
-      setError(`That file is too large. The limit is ${MAX_MB} MB.`);
-      return;
-    }
+  const handleUpload = useCallback(
+    async (file: File) => {
+      const name = file.name.toLowerCase();
+      if (!ACCEPTED.some((extension) => name.endsWith(extension))) {
+        setError(t(lang, "onlyPdfTxt"));
+        return;
+      }
+      if (file.size > MAX_MB * 1024 * 1024) {
+        setError(
+          t(lang, "tooLarge").replace("{mb}", String(MAX_MB)),
+        );
+        return;
+      }
 
-    setUploading(`${file.name} · ${formatSize(file.size)}`);
-    setError(null);
-    try {
-      await uploadDocument(file);
-      await refresh();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Upload failed");
-    } finally {
-      setUploading(null);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  };
-
-  const handleDelete = async (doc: DocumentOut) => {
-    if (!window.confirm(`Delete "${doc.filename}"? This cannot be undone.`)) return;
-    try {
-      await deleteDocument(doc.id);
-      setDocs((current) => current.filter((item) => item.id !== doc.id));
+      setUploading(`${file.name} · ${formatSize(file.size)}`);
       setError(null);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Delete failed");
-    }
-  };
+      try {
+        await uploadDocument(file);
+        await refresh();
+      } catch (cause) {
+        setError(
+          cause instanceof Error ? cause.message : t(lang, "uploadFailed"),
+        );
+      } finally {
+        setUploading(null);
+        if (fileRef.current) fileRef.current.value = "";
+      }
+    },
+    [lang, refresh, t],
+  );
+
+  const handleDelete = useCallback(
+    async (doc: DocumentOut) => {
+      try {
+        await deleteDocument(doc.id);
+        setDocs((current) => current.filter((item) => item.id !== doc.id));
+        setError(null);
+      } catch (cause) {
+        setError(
+          cause instanceof Error ? cause.message : t(lang, "deleteFailed"),
+        );
+      }
+    },
+    [lang, t],
+  );
 
   const ready = docs.filter((doc) => doc.status === "ready").length;
   const processing = docs.filter((doc) => doc.status === "processing").length;
 
+  const stats: { label: string; value: number; icon: typeof FileTextIcon }[] = [
+    { label: tr("totalDocs"), value: docs.length, icon: FileTextIcon },
+    { label: tr("readyToSearch"), value: ready, icon: ShieldCheckIcon },
+    { label: tr("processing"), value: processing, icon: ClockIcon },
+  ];
+
   return (
-    <div className="min-h-dvh bg-[var(--background)] text-[var(--foreground)]">
-      <header className="border-b border-zinc-200 bg-white/70 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/50">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-              aria-label="Back to chat"
-            >
-              <Icon path={icons.back} className="h-5 w-5" />
-            </Link>
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight">{tr("documents")}</h1>
-              <p className="text-xs text-zinc-500">PDF and TXT files your assistant can cite</p>
-            </div>
-          </div>
+    <div className="reading-desk flex min-h-dvh flex-col bg-background">
+      <header className="sticky top-0 z-20 border-b border-border/70 bg-background/85 backdrop-blur">
+        <div className="mx-auto flex h-16 w-full max-w-5xl items-center gap-2 px-3 sm:px-6">
+          <Link
+            href="/"
+            aria-label={tr("backToChat")}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "icon-lg" }),
+              "size-11 shrink-0 text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <ArrowLeftIcon aria-hidden="true" />
+          </Link>
+
+          <div className="flex-1" />
+
           <PreferencesControls />
+
           <Link
             href="/settings"
-            className="rounded-xl border border-zinc-200 px-3 py-2 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className={cn(
+              buttonVariants({ variant: "outline", size: "lg" }),
+              "h-11 gap-2 rounded-lg border-border/70 bg-card/60 px-3 shadow-none",
+            )}
           >
-            {tr("settings")}
+            <Settings2Icon className="size-4" aria-hidden="true" />
+            <span className="hidden sm:inline">{tr("settings")}</span>
           </Link>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        <section className="grid gap-3 sm:grid-cols-3">
-          {[
-            { label: tr("totalDocs"), value: docs.length },
-            { label: tr("readyToSearch"), value: ready },
-            { label: tr("processing"), value: processing },
-          ].map((stat) => (
-            <div
-              key={stat.label}
-              className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-            >
-              <p className="text-2xl font-semibold tabular-nums tracking-tight">{stat.value}</p>
-              <p className="text-xs text-zinc-500">{stat.label}</p>
-            </div>
-          ))}
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-16 pt-7 sm:px-6 sm:pt-9">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="font-serif text-3xl tracking-tight sm:text-4xl">
+              {tr("library")}
+            </h1>
+            <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
+              {tr("libraryHint")}
+            </p>
+          </div>
+          <Badge
+            variant="outline"
+            className="h-7 gap-1.5 rounded-lg border-border/70 bg-card/60 px-2.5 text-[11px] font-medium text-muted-foreground"
+          >
+            <FileTextIcon className="size-3 text-primary" aria-hidden="true" />
+            {docs.length} {tr("documents")}
+          </Badge>
+        </div>
+
+        <section className="mt-6 grid grid-cols-3 gap-2.5 sm:gap-3">
+          {stats.map((stat) => {
+            const Icon = stat.icon;
+            return (
+              <Card
+                key={stat.label}
+                className="gap-1 py-4 shadow-none sm:py-5"
+              >
+                <CardContent className="px-3 sm:px-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
+                      {stat.value}
+                    </p>
+                    <Icon
+                      className="size-4 text-primary/60"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="mt-1 truncate text-[11px] text-muted-foreground sm:text-xs">
+                    {stat.label}
+                  </p>
+                </CardContent>
+              </Card>
+            );
+          })}
         </section>
 
-        <section>
+        <section className="mt-5">
           <label
             htmlFor="document-upload"
             onDragOver={(event) => {
@@ -196,21 +339,13 @@ export default function DocumentsPage() {
               const file = event.dataTransfer.files?.[0];
               if (file) void handleUpload(file);
             }}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed px-6 py-10 text-center transition focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-indigo-500 ${
+            className={cn(
+              "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-9 text-center transition-colors focus-within:ring-3 focus-within:ring-ring/40 sm:py-11",
               dragging
-                ? "border-indigo-400 bg-indigo-50/60 dark:border-indigo-500/60 dark:bg-indigo-500/10"
-                : "border-zinc-300 bg-white hover:border-indigo-300 hover:bg-indigo-50/30 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/5"
-            }`}
+                ? "border-primary/60 bg-primary/8"
+                : "border-border bg-card/50 hover:border-primary/35 hover:bg-card",
+            )}
           >
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
-              <Icon path={icons.upload} className="h-6 w-6" />
-            </span>
-            <span className="mt-3 text-sm font-semibold">
-              {uploading ? "Uploading and indexing…" : tr("dropHere")}
-            </span>
-            <span className="mt-1 text-xs text-zinc-500">
-              {uploading ?? tr("dropOrBrowse")}
-            </span>
             <input
               id="document-upload"
               ref={fileRef}
@@ -223,101 +358,169 @@ export default function DocumentsPage() {
               }}
               className="sr-only"
             />
+            <span
+              className="grid size-12 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary"
+              aria-hidden="true"
+            >
+              {uploading ? (
+                <LoaderCircleIcon className="size-5 animate-spin" />
+              ) : (
+                <UploadIcon className="size-5" />
+              )}
+            </span>
+            <span className="space-y-1" aria-live="polite">
+              <span className="block text-sm font-semibold">
+                {uploading ? tr("uploadingIndexing") : tr("dropHere")}
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                {uploading ?? tr("dropOrBrowse")}
+              </span>
+            </span>
           </label>
-          {uploading && (
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-              <div className="h-full w-1/2 animate-pulse rounded-full bg-indigo-500" />
-            </div>
-          )}
         </section>
 
-        {error && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
-          >
-            <span className="flex-1">{error}</span>
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              className="rounded-lg border border-red-300 px-2.5 py-1 text-xs font-medium transition hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-red-500 dark:border-red-500/40 dark:hover:bg-red-500/20"
-            >
-              Retry
-            </button>
-          </div>
-        )}
+        {error ? (
+          <Alert variant="destructive" className="mt-4">
+            <AlertTriangleIcon aria-hidden="true" />
+            <AlertTitle>{tr("failed")}</AlertTitle>
+            <AlertDescription>
+              <p className="break-words text-foreground">{error}</p>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                onClick={() => void refresh()}
+                className="h-auto px-0 text-destructive underline underline-offset-2"
+              >
+                {tr("retry")}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
-        <section>
-          <div className="mb-3 flex items-end justify-between">
-            <div>
-              <h2 className="text-sm font-semibold">Library</h2>
-              <p className="text-xs text-zinc-500">
-                Processing happens in the background; this list refreshes automatically.
-              </p>
-            </div>
-          </div>
+        {loading || docs.length > 0 ? (
+        <section className="mt-9">
+          <h2 className="text-sm font-semibold tracking-tight">
+            {tr("allDocuments")}
+          </h2>
 
           {loading ? (
-            <div className="space-y-2">
-              {[0, 1, 2].map((index) => (
-                <div
-                  key={index}
-                  className="h-20 animate-pulse rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
-                />
+            <div className="mt-3 space-y-2">
+              {[0, 1, 2].map((row) => (
+                <Skeleton key={row} className="h-[76px] w-full rounded-xl" />
               ))}
             </div>
-          ) : docs.length === 0 ? (
-            <div className="rounded-3xl border border-zinc-200 bg-white p-8 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-300">
-                <Icon path={icons.doc} className="h-6 w-6" />
-              </span>
-              <h3 className="mt-3 text-sm font-semibold">{tr("noDocs")}</h3>
-              <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-zinc-500">
-                Upload your first study guide, lecture note, or textbook chapter. The assistant
-                will cite the exact page and passage in every answer.
-              </p>
-            </div>
           ) : (
-            <ul className="space-y-2">
-              {docs.map((doc) => {
-                const meta = statusMeta(doc.status);
-                return (
-                  <li
-                    key={doc.id}
-                    className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700 sm:flex-row sm:items-center"
-                  >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-300">
-                      <Icon path={icons.doc} className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{doc.filename}</p>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
-                        <span>{doc.page_count != null ? `${doc.page_count} pages` : "Pages pending"}</span>
-                        <span>{new Date(doc.created_at).toLocaleString()}</span>
-                      </div>
-                      {doc.error && <p className="mt-1 text-xs text-red-600">{doc.error}</p>}
-                    </div>
-                    <span
-                      className={`inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${meta.className}`}
-                    >
-                      <Icon path={meta.icon} className="h-3 w-3" />
-                      {meta.label}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(doc)}
-                      className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-red-500 dark:hover:bg-red-500/10"
-                      aria-label={`Delete ${doc.filename}`}
-                    >
-                      <Icon path={icons.trash} className="h-3.5 w-3.5" />
-                      {tr("delete")}
-                    </button>
+            <>
+              <Card className="mt-3 hidden gap-0 overflow-hidden py-0 shadow-none md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableHead className="ps-5">{tr("fileName")}</TableHead>
+                      <TableHead>{tr("status")}</TableHead>
+                      <TableHead>{tr("pagesHeader")}</TableHead>
+                      <TableHead>{tr("added")}</TableHead>
+                      <TableHead className="pe-5 text-end">
+                        {tr("actions")}
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {docs.map((doc) => (
+                      <TableRow key={doc.id}>
+                        <TableCell className="max-w-[22rem] ps-5">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className="grid size-8 shrink-0 place-items-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground"
+                              aria-hidden="true"
+                            >
+                              <FileTextIcon className="size-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-[13px] font-medium" dir="auto">
+                                {doc.filename}
+                              </p>
+                              {doc.error ? (
+                                <p className="truncate text-[11px] text-destructive">
+                                  {doc.error}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={doc.status} />
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {doc.page_count != null
+                            ? t(lang, "pages").replace(
+                                "{n}",
+                                String(doc.page_count),
+                              )
+                            : tr("pagesPending")}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {new Date(doc.created_at).toLocaleString(lang, {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          })}
+                        </TableCell>
+                        <TableCell className="pe-5 text-end">
+                          <DeleteDocument doc={doc} onDelete={handleDelete} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+
+              <ul className="mt-3 grid gap-2 md:hidden">
+                {docs.map((doc) => (
+                  <li key={doc.id}>
+                    <Card className="gap-0 py-3.5 shadow-none">
+                      <CardHeader className="flex items-start gap-3 px-3.5">
+                        <span
+                          className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground"
+                          aria-hidden="true"
+                        >
+                          <FileTextIcon className="size-4" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <CardTitle className="truncate text-[13px] font-medium" dir="auto">
+                            {doc.filename}
+                          </CardTitle>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {doc.page_count != null
+                              ? t(lang, "pages").replace(
+                                  "{n}",
+                                  String(doc.page_count),
+                                )
+                              : tr("pagesPending")}
+                            {" · "}
+                            {new Date(doc.created_at).toLocaleDateString(
+                              lang,
+                              { dateStyle: "medium" },
+                            )}
+                          </p>
+                        </div>
+                        <DeleteDocument doc={doc} onDelete={handleDelete} />
+                      </CardHeader>
+                      <CardContent className="mt-2 flex items-center justify-between gap-2 px-3.5">
+                        <StatusBadge status={doc.status} />
+                        {doc.error ? (
+                          <p className="truncate text-[11px] text-destructive">
+                            {doc.error}
+                          </p>
+                        ) : null}
+                      </CardContent>
+                    </Card>
                   </li>
-                );
-              })}
-            </ul>
+                ))}
+              </ul>
+            </>
           )}
         </section>
+        ) : null}
       </main>
     </div>
   );

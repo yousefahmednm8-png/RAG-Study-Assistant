@@ -7,6 +7,7 @@ import { LANG_KEY } from "@/lib/i18n";
 export type Theme = "light" | "dark" | "system";
 
 const THEME_KEY = "rag-theme";
+const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 function loadTheme(): Theme {
   if (typeof window === "undefined") return "system";
@@ -22,9 +23,10 @@ function loadLang(): Lang {
 
 function applyTheme(theme: Theme) {
   const root = document.documentElement;
-  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const prefersDark = window.matchMedia(DARK_QUERY).matches;
   const dark = theme === "dark" || (theme === "system" && prefersDark);
   root.classList.toggle("dark", dark);
+  root.classList.toggle("light", !dark);
   root.style.colorScheme = dark ? "dark" : "light";
 }
 
@@ -59,6 +61,15 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     applyLang(l);
   }, []);
 
+  // Follow OS changes only while the user has chosen "system".
+  useEffect(() => {
+    if (theme !== "system") return;
+    const mq = window.matchMedia(DARK_QUERY);
+    const onChange = () => applyTheme("system");
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [theme]);
+
   const setTheme = useCallback((t: Theme) => {
     setThemeState(t);
     try {
@@ -80,8 +91,9 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setTheme(theme === "dark" ? "light" : "dark");
-  }, [theme, setTheme]);
+    const resolvedDark = document.documentElement.classList.contains("dark");
+    setTheme(resolvedDark ? "light" : "dark");
+  }, [setTheme]);
 
   const toggleLang = useCallback(() => {
     setLang(lang === "ar" ? "en" : "ar");
